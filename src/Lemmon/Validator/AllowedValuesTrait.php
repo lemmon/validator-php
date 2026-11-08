@@ -43,19 +43,4 @@ trait AllowedValuesTrait
             ['allowed' => $values],
         );
     }
-
-    /**
-     * Restricts the field's value to a specific set of allowed values.
-     * Executes in the unified pipeline, respecting the fluent API execution order.
-     *
-     * @param array<mixed> $values An array of allowed values.
-     * @param ?string $message Optional custom error message.
-     * @return $this
-     *
-     * @deprecated Use in() instead.
-     */
-    public function oneOf(array $values, ?string $message = null): self
-    {
-        return $this->in($values, $message);
-    }
 }

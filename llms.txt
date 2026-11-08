@@ -106,7 +106,6 @@ length(int $exact, ?string $message = null): static
 between(int $min, int $max, ?string $message = null): static
 notEmpty(?string $message = null): static
 in(array $values, ?string $message = null): static
-oneOf(array $values, ?string $message = null): static // Deprecated alias for in()
 ```
 
 Negative length arguments, reversed `between()` bounds, and malformed regular expressions throw
@@ -131,7 +130,6 @@ nonPositive(?string $message = null): static
 nonNegative(?string $message = null): static
 clampToRange(int|float $min, int|float $max): static // Transformation, not validation
 in(array $values, ?string $message = null): static
-oneOf(array $values, ?string $message = null): static // Deprecated alias for in()
 ```
 
 Reversed `between()` bounds and a zero `multipleOf()` divisor throw `InvalidArgumentException`
@@ -178,7 +176,6 @@ By default, outputs only schema-defined keys (plus defaults). With `passthrough(
 
 ```php
 in(array $values, ?string $message = null): static
-oneOf(array $values, ?string $message = null): static // Deprecated alias for in()
 // Coercion handles: 'true','on','1' -> true; 'false','off','0' -> false
 ```
 

@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+
+- **BREAKING:** removed the deprecated aliases. Each was a thin wrapper, so migrating is a rename
+  with identical behavior, apart from the one default message noted below:
+
+  | Removed                                  | Use instead                               |
+  | ---------------------------------------- | ----------------------------------------- |
+  | `->addValidation($fn, $message)`         | `->satisfies($fn, $message)`              |
+  | `->allOf([...], $message)` (instance)    | `->satisfiesAll([...], $message)`         |
+  | `->anyOf([...], $message)` (instance)    | `->satisfiesAny([...], $message)`         |
+  | `->not($validator, $message)` (instance) | `->satisfiesNone([$validator], $message)` |
+  | `->oneOf([...], $message)`               | `->in([...], $message)`                   |
+
+  The static combinators `Validator::allOf()`, `Validator::anyOf()`, and `Validator::not()` are
+  unchanged. Instance `not()` without a message reported
+  `Value must not satisfy the validation rule`; `satisfiesNone()` reports
+  `Value must not satisfy any of the validation rules`. The error code (`NONE_OF`) is the same, so
+  only code matching on the message text is affected; pass the old message explicitly to keep it
+
 ## [0.18.0] - 2026-10-06
 
 ### Added

@@ -37,9 +37,9 @@ Open questions for that audit:
 - **`segments` in the JSON shape.** `jsonSerialize()` emits `{path, code, message, params}`, so API consumers only receive the ambiguous dotted path even though `getSegments()` exists precisely because dotted paths are ambiguous. Adding the field after v1.0 changes the serialized contract; decide before.
 - **Code prefix convention.** Format codes are unprefixed (`EMAIL`, `URL`, `UUID`) while size codes carry a type prefix (`STRING_TOO_SHORT`, `ARRAY_TOO_FEW_ITEMS`), and `NOT_EMPTY` is shared by strings and arrays while length codes are split per type. Pick one rule and apply it once. (All codes stay UPPER_SNAKE string constants on `ValidationCode`.)
 
-### 2. Deprecation cleanup
+### 2. Deprecation cleanup (landed)
 
-Remove the deprecated aliases `addValidation`, instance `allOf`, instance `anyOf`, instance `not`, and `oneOf`. The combinators live on `Validator::`; allowed-value validation uses `in()`. Update call sites, tests, and migration notes.
+The deprecated aliases `addValidation`, instance `allOf`, instance `anyOf`, instance `not`, and `oneOf` are removed; migration notes are in `CHANGELOG.md`. The combinators live on `Validator::` (and as instance `satisfiesAll`/`satisfiesAny`/`satisfiesNone`); allowed-value validation uses `in()`.
 
 ### 3. Schema posture and type coverage
 
@@ -62,7 +62,7 @@ These are additive in principle, but they exercise schema cloning, nested error 
 
 ### 6. Release hygiene
 
-- Docs refresh: ensure `README.md`, `docs/`, and `llms.txt` match the final v1.0 surface; add migration notes for the deprecation removals.
+- Docs refresh: ensure `README.md`, `docs/`, and `llms.txt` match the final v1.0 surface.
 - Run a focused mutation-testing pilot over coercion, null/default/required flow, and structured path aggregation before freezing their behavior.
 - Record a small performance baseline for `validate()`, `tryValidate()`, and nested schema failures. `tryValidate()` currently uses exceptions internally, so failure-heavy workloads should be measured even though no public optimization is required for v1.0.
 - Confirm the PHP 8.3–8.5 CI matrix and lowest-supported dependency installation before tagging the release candidate.

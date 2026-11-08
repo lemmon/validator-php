@@ -57,11 +57,9 @@ All validators extend `FieldValidator`, which provides:
 
 ### Instance Logical Combinators
 
-- `satisfiesAll(array $validations): static` - Must pass all validators/callables (replaces `allOf()`)
-- `satisfiesAny(array $validations): static` - Must pass at least one validator/callable (replaces `anyOf()`)
-- `satisfiesNone(array $validations): static` - Must NOT pass any validator/callable (replaces `not()`)
-
-**Note:** The old `allOf()`, `anyOf()`, and `not()` instance methods are deprecated but maintained for backward compatibility.
+- `satisfiesAll(array $validations): static` - Must pass all validators/callables
+- `satisfiesAny(array $validations): static` - Must pass at least one validator/callable
+- `satisfiesNone(array $validations): static` - Must NOT pass any validator/callable
 
 ### Static Logical Combinators
 

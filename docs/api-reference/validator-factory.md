@@ -889,8 +889,6 @@ $draft = Validator::isString()->const('draft', 'Status must be draft');
 
 Restricts the value to one of the specified allowed values. This method is implemented as a transformation and respects the fluent API execution order.
 
-**Deprecated alias:** `oneOf()` (use `in()` instead)
-
 ```php
 // String with allowed values
 $status = Validator::isString()
@@ -1001,8 +999,6 @@ $passwordConfirm = Validator::isString()
         'Password confirmation must match'
     );
 ```
-
-**Note:** The old `anyOf()`, `allOf()`, and `not()` instance methods are deprecated but maintained for backward compatibility.
 
 ## See Also
 

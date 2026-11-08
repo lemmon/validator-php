@@ -177,14 +177,6 @@ abstract class FieldValidator
     }
 
     /**
-     * @deprecated Use satisfies() instead. Will be removed in v1.0.0.
-     */
-    public function addValidation(callable $validation, string $message): self
-    {
-        return $this->satisfies($validation, $message);
-    }
-
-    /**
      * @param array<FieldValidator|callable> $validations
      * @return array<FieldValidator|callable>
      */
@@ -225,15 +217,6 @@ abstract class FieldValidator
     }
 
     /**
-     * @deprecated Use satisfiesAll() instead. Will be removed in v1.0.0.
-     * @param array<FieldValidator|callable> $validators
-     */
-    public function allOf(array $validators, ?string $message = null): self
-    {
-        return $this->satisfiesAll($validators, $message);
-    }
-
-    /**
      * Validates that the value satisfies ANY of the provided validators or callables.
      *
      * @param array<FieldValidator|callable> $validations Array of validators/callables, at least one must pass.
@@ -259,15 +242,6 @@ abstract class FieldValidator
         );
 
         return $this;
-    }
-
-    /**
-     * @deprecated Use satisfiesAny() instead. Will be removed in v1.0.0.
-     * @param array<FieldValidator|callable> $validators
-     */
-    public function anyOf(array $validators, ?string $message = null): self
-    {
-        return $this->satisfiesAny($validators, $message);
     }
 
     /**
@@ -528,17 +502,6 @@ abstract class FieldValidator
         return new ValidationException([
             new ValidationError('', ValidationCode::INVALID_TYPE, $message, ['expected' => $expected]),
         ]);
-    }
-
-    /**
-     * @deprecated Use satisfiesNone() instead. Will be removed in v1.0.0.
-     */
-    public function not(FieldValidator $validator, ?string $message = null): self
-    {
-        return $this->satisfiesNone(
-            [$validator],
-            $message ?? 'Value must not satisfy the validation rule',
-        );
     }
 
     /**

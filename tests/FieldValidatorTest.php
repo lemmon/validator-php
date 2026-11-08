@@ -645,17 +645,6 @@ it('should add custom validation with satisfies() method and default message', f
     $validator->validate('short');
 })->throws(ValidationException::class, 'Custom validation failed');
 
-it('should maintain backward compatibility with addValidation()', function () {
-    $validator = Validator::isString()->addValidation(
-        fn($value) => strlen($value) > 5,
-        'Old method still works',
-    );
-
-    expect($validator->validate('long enough'))->toBe('long enough');
-
-    $validator->validate('short');
-})->throws(ValidationException::class, 'Old method still works');
-
 it('should support context-aware validation with satisfies()', function () {
     $validator = Validator::isString()->satisfies(
         static fn($value, $key, $input) => (
