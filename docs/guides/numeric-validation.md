@@ -181,11 +181,11 @@ Use `clampToRange(min, max)` to keep values in range without extra conditionals.
 
 ```php
 $score = Validator::isInt()->clampToRange(0, 100);
-expect($score->validate(150))->toBe(100);
-expect($score->validate(-10))->toBe(0);
+$score->validate(150); // Returns: 100
+$score->validate(-10); // Returns: 0
 
 $normalized = Validator::isFloat()->clampToRange(-1.0, 1.0);
-expect($normalized->validate(2.0))->toBe(1.0);
+$normalized->validate(2.0); // Returns: 1.0
 ```
 
 ## Type Coercion
@@ -207,6 +207,10 @@ try {
 }
 ```
 
+Integer coercion is deliberately narrow: an optional sign followed by digits (leading zeros are
+fine). It rejects decimal strings, scientific notation (`'1e3'`), floats such as `5.0`, booleans,
+and strings with surrounding whitespace (`' 5'`); trim first if your input may be padded.
+
 ### Float Coercion
 
 ```php
@@ -218,6 +222,29 @@ $result = $coercingFloat->validate('123'); // Returns: 123.0 (float)
 
 // Int to float
 $result = $coercingFloat->validate(42); // Returns: 42.0 (float)
+```
+
+Float coercion accepts whatever PHP's `is_numeric()` accepts, which includes scientific notation
+(`'1e3'` → `1000.0`), a leading dot (`'.5'`), and surrounding whitespace (`' 1.5 '`). An
+integer-form string is converted only within +/-2^53.
+
+`isFloat()` accepts every PHP float, including `NAN` and `INF`, and the range rules treat them like
+any other float (`INF` passes `min(0)`). Infinity is reachable from external input:
+
+```php
+Validator::isFloat()->coerce()->min(0)->validate('1e309'); // Returns: INF (the string overflows)
+Validator::isFloat()->min(0)->validate(json_decode('1e309')); // Returns: INF (json_decode overflows)
+```
+
+`NAN` has no numeric-string or JSON form and can only come from PHP code. Whenever the result must
+be finite (for arithmetic, storage, or `json_encode()`, which fails on `INF`), add a finiteness
+check, and put it before the range rules:
+
+```php
+$amount = Validator::isFloat()
+    ->coerce()
+    ->satisfies(fn(float $v) => is_finite($v), 'Value must be a finite number')
+    ->min(0);
 ```
 
 ## Invalid Constraint Configuration
@@ -232,16 +259,16 @@ Validator::isFloat()->multipleOf(0); // InvalidArgumentException
 
 Negative `multipleOf()` divisors are valid and behave like their positive equivalent.
 
-### Form-Safe Empty String Handling
+## Form-Safe Empty String Handling
 
-**BREAKING CHANGE (v0.6.0)**: Empty strings now convert to `null` instead of `0`/`0.0` for real-world form safety.
+With `coerce()`, an empty string converts to `null` rather than `0`/`0.0`.
 
-#### Why This Change Was Critical
+### Why This Matters
 
-Traditional PHP type casting creates dangerous scenarios in form handling:
+Plain PHP type casting creates dangerous scenarios in form handling:
 
 ```php
-// ❌ DANGEROUS: Old behavior (PHP default)
+// ❌ DANGEROUS: plain PHP casts
 $balance = (int) $_POST['balance'];    // Empty field → 0 (dangerous!)
 $price = (float) $_POST['price'];      // Empty field → 0.0 (dangerous!)
 $quantity = (int) $_POST['quantity'];  // Empty field → 0 (dangerous!)
@@ -253,12 +280,12 @@ $quantity = (int) $_POST['quantity'];  // Empty field → 0 (dangerous!)
 - Product quantity field empty → order quantity becomes 0 items
 - Price field empty → product becomes free ($0.00)
 
-#### Safe Coercion Behavior
+### Safe Coercion Behavior
 
-The Lemmon Validator now treats empty strings as "no value provided":
+The Lemmon Validator treats empty strings as "no value provided":
 
 ```php
-// SAFE: New behavior
+// SAFE
 $intValidator = Validator::isInt()->coerce();
 $balance = $intValidator->validate(''); // Returns: null (safe!)
 
@@ -266,12 +293,12 @@ $floatValidator = Validator::isFloat()->coerce();
 $price = $floatValidator->validate(''); // Returns: null (safe!)
 ```
 
-#### Practical Form Validation
+### Practical Form Validation
 
 ```php
 // Safe form validation schema
 $orderValidator = Validator::isAssociative([
-    'customer_id' => Validator::isInt()->required(),
+    'customer_id' => Validator::isInt()->coerce()->required(),
     'quantity' => Validator::isInt()->coerce()->required()->min(1), // Empty → null → validation fails (safe!)
     'unit_price' => Validator::isFloat()->coerce()->required()->positive(), // Empty → null → validation fails (safe!)
     'discount' => Validator::isFloat()->coerce()->default(0.0), // Empty → null → 0.0 default (explicit)
@@ -289,7 +316,7 @@ $formData = [
 // discount will use default value (explicit choice)
 ```
 
-#### Migration Guide
+### Explicit Zero Defaults
 
 If you need zero defaults for empty fields, be explicit:
 
@@ -305,46 +332,33 @@ $quantity = Validator::isInt()->coerce()->validate($input['quantity']);
 $finalQuantity = $quantity ?? 1; // Default to 1 if empty, not 0
 ```
 
-#### Explicit Empty String Nullification
+### `nullifyEmpty()` Is Not Needed for Numbers
 
-For even more control over empty string handling, use the `nullifyEmpty()` method:
+`nullifyEmpty()` is a pipeline step, and the pipeline runs after the type check. On a numeric
+validator an empty string never gets that far: without `coerce()` it fails the type check, and with
+`coerce()` it has already become `null`.
 
 ```php
-// Explicit nullification (same as coerce() behavior for empty strings)
-$explicitValidator = Validator::isInt()
-    ->nullifyEmpty() // Empty strings → null
-    ->required()     // Null is not allowed
-    ->min(1);        // Validation will fail for null (safe!)
+Validator::isInt()->nullifyEmpty()->validate('');           // ❌ INVALID_TYPE ('' is not an integer)
+Validator::isInt()->coerce()->validate('');                 // Returns: null
+Validator::isInt()->coerce()->required()->validate('');     // ❌ "Value is required"
+Validator::isInt()->coerce()->default(1)->validate('');     // Returns: 1
+```
 
-$result = $explicitValidator->validate(''); // ❌ "Value is required"
+Optional numeric fields therefore need only `coerce()`, plus `default()` when an empty field should
+fall back to a value:
 
-// Combined with defaults for optional numeric fields
-$optionalQuantity = Validator::isInt()
-    ->coerce()
-    ->nullifyEmpty() // Empty strings → null
-    ->default(1);    // Use 1 for null values
-
-$result = $optionalQuantity->validate(''); // Returns: 1
-$result = $optionalQuantity->validate('5'); // Returns: 5
-
-// Form-safe optional pricing
+```php
 $discountValidator = Validator::isFloat()
-    ->coerce()
-    ->nullifyEmpty() // Empty strings → null
+    ->coerce()       // '' → null, '0.15' → 0.15
     ->min(0.0)       // Must be non-negative if provided
     ->default(0.0);  // No discount if empty
 
-// Form data handling
-$formData = ['discount' => '']; // Empty discount field
-$discount = $discountValidator->validate($formData['discount']); // Returns: 0.0
+$discount = $discountValidator->validate(''); // Returns: 0.0
 ```
 
-**When to use `nullifyEmpty()`:**
-
-- **Optional numeric fields** where empty should have a default
-- **Explicit control** over empty string handling
-- **Database schemas** where NULL is preferred over empty strings
-- **API endpoints** where empty strings should be normalized to null
+Use `nullifyEmpty()` on string and array validators, where `''` and `[]` are valid values of the
+type.
 
 ## Real-World Examples
 

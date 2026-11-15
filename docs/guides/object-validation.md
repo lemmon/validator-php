@@ -5,7 +5,8 @@ This guide covers validation of structured data using `AssociativeValidator` (fo
 The container boundaries are strict. `isAssociative()` accepts non-list arrays and the ambiguous
 empty array, but rejects non-empty lists. `isObject()` accepts `stdClass`, not arbitrary object
 instances. With coercion, conversion is limited to `stdClass` → associative array and associative
-array → `stdClass`; validating domain-class instances is reserved for the planned `isInstance()` API.
+array → `stdClass`. To check that a value is an instance of a domain class, use
+[`Validator::isInstance()`](../api-reference/validator-factory.md#isinstancestring-classname-instancevalidator).
 
 ## Table of Contents
 
@@ -27,9 +28,13 @@ array → `stdClass`; validating domain-class instances is reserved for the plan
 ```php
 use Lemmon\Validator\Validator;
 
-// Simple associative array without schema
+// Without a schema only the type is checked; undeclared keys are dropped from the output
 $validator = Validator::isAssociative();
 $result = $validator->validate(['key' => 'value']);
+// Result: []
+
+// Keep the input as-is with passthrough()
+$result = Validator::isAssociative()->passthrough()->validate(['key' => 'value']);
 // Result: ['key' => 'value']
 
 $result = $validator->validate([]);
@@ -129,6 +134,21 @@ $result = $schema->validate($input);
 // Result: ['name' => 'John', 'status' => 'active', 'priority' => 1]
 ```
 
+A default is returned exactly as given; it is not validated or run through the pipeline. For a
+nested schema this means `->default([])` produces `[]`, not an array filled with the nested fields'
+defaults. Nested defaults apply when the nested value itself is present:
+
+```php
+$schema = Validator::isAssociative([
+    'cache' => Validator::isAssociative([
+        'driver' => Validator::isString()->default('file'),
+    ]),
+]);
+
+$schema->validate(['cache' => []]); // ['cache' => ['driver' => 'file']]
+$schema->validate([]);              // [] (no 'cache' key: not provided, no default)
+```
+
 ### Output Key Remapping
 
 Use `outputKey()` on schema fields to emit validated values under a different key than the input field. This is useful when the input uses snake_case or IDs while the output should use different property names (e.g. for API responses or after transforming IDs to entities).
@@ -159,7 +179,9 @@ $schema = Validator::isAssociative([
 ]);
 ```
 
-Works with both `Validator::isAssociative()` and `Validator::isObject()`.
+Works with both `Validator::isAssociative()` and `Validator::isObject()`. Keep output keys unique:
+if two fields resolve to the same output key, the field declared later silently overwrites the
+earlier one. Error paths always use the input key (`service_id`), not the output key.
 
 ### Field Inclusion Behavior
 
@@ -364,21 +386,24 @@ $result = $objectSchema->validate($array);
 
 ### Conditional Validation
 
+Rules on a field are skipped when the field is missing or `null`, so "required when ..." belongs on
+the schema. A schema-level rule runs after all fields have validated and receives the validated
+output:
+
 ```php
 $schema = Validator::isAssociative([
     'type' => Validator::isString()->in(['user', 'admin'])->required(),
-    'permissions' => Validator::isArray()->satisfies(
-        function ($value, $key, $input) {
-            // Only require permissions for admin users
-            if ($input['type'] === 'admin') {
-                return !empty($value);
-            }
-            return true;
-        },
-        'Admin users must have permissions'
-    )
-]);
+    'permissions' => Validator::isArray()->items(Validator::isString()),
+])->satisfies(
+    // Admin users must have at least one permission
+    fn(array $data) => $data['type'] !== 'admin' || !empty($data['permissions'] ?? null),
+    'Admin users must have permissions'
+);
 ```
+
+The error is reported at the schema's own path. To report it at `permissions`, throw a
+`ValidationException` with a field-level `ValidationError`; see
+[Conditional Requirements](custom-validation.md#conditional-requirements).
 
 ### Complex Validation Rules
 
@@ -450,15 +475,15 @@ $configSchema = Validator::isAssociative([
 ```php
 // Contact form validation
 $contactFormSchema = Validator::isAssociative([
-    'name' => Validator::isString()->required()->pipe('trim'),
-    'email' => Validator::isString()->email()->required(),
+    'name' => Validator::isString()->pipe('trim')->nullifyEmpty()->required(),
+    'email' => Validator::isString()->pipe('trim')->email()->required(),
     'subject' => Validator::isString()->required()->maxLength(100),
     'message' => Validator::isString()->required()->minLength(10)->maxLength(1000),
-    'newsletter' => Validator::isBool()->default(false),
-    'terms' => Validator::isBool()->satisfies(
-        fn($value) => $value === true,
-        'You must accept the terms and conditions'
-    )
+    'newsletter' => Validator::isBool()->coerce()->default(false), // Checkbox: 'on' → true
+    'terms' => Validator::isBool()
+        ->coerce()
+        ->const(true, 'You must accept the terms and conditions')
+        ->required('You must accept the terms and conditions') // Rules skip null, so require it
 ]);
 ```
 

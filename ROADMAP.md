@@ -7,6 +7,7 @@ Single source of truth for planned and considered work. Completed work lives in 
 - **The `pipe()`/`transform()` model with coercion is the core value to protect.** It is the library's defining feature; weigh every change first against whether it keeps that flow clean and pleasant to use, and never trade its ergonomics away for other goals.
 - **Extensibility over reinvention** — integrate external libraries via `transform()`/`satisfies()` rather than rebuilding every helper.
 - **Validate first, then transform.**
+- **Fail closed, stay simple.** When input is ambiguous or suspicious, reject it. A validation failure on an odd input is an acceptable outcome; a clever mechanism that tries to rescue every conceivable input is not, because that mechanism becomes its own source of bugs. This applies to the roadmap too: an open question is settled by rejecting the dubious case or by confirming and documenting today's behavior, and only rarely by adding machinery.
 - **Mutable fluent API by design** — chained calls mutate and return the same instance (like Laravel's query builder); use `clone()` to fork a configured validator. This is a settled decision and is not revisited for v1.0.
 
 ## Current behavior
@@ -14,58 +15,163 @@ Single source of truth for planned and considered work. Completed work lives in 
 - Optional by default (null allowed unless `required()`); form-safe coercion (empty string → null, not `0`/`false`); pipeline order guaranteed; fail-fast per field; schema validation aggregates errors across fields.
 - Type factories are strict unless coercion is enabled: `isInt()` accepts integers, `isFloat()` accepts floats and integers (PHP's own `strict_types` int-to-float widening; JSON cannot express a whole-number float), `isArray()` accepts lists, `isAssociative()` accepts non-list arrays (plus the ambiguous empty array), and `isObject()` accepts `stdClass`.
 - Structured errors keep exact `int|string` path segments as their source of truth and derive the dotted `getPath()` view. String path filters remain convenient; segment-list filters are available when keys contain dots, are empty, or must distinguish an integer index from a numeric string key.
+- Rules skip `null`; validators used as operands (`satisfies()`, combinators, `contains()`) are pass/fail checks that never change the value; `default()` values are returned as given. These are documented as they behave today and are among the decisions listed below.
 
-## Road to v1.0
+## Where v1.0 stands
 
-These are the changes that touch the public contract and are therefore best done before committing to API stability.
+As of v0.19.0 the code is in release shape: the full check suite is green, the deprecated aliases are gone, the structured error model, `strict()`, and `isInstance()` have landed, and the documentation describes the behavior the code actually has.
 
-There is no target date. Building features has repeatedly uncovered underlying problems (structured errors led to exact path segments; stricter coercion led to the container empty-string rule), and 0.x is where those fixes are still cheap. v1.0 waits until real use stops turning up such problems. The list below is the set of contract decisions to settle before then, not a schedule.
+What separates 0.19 from 1.0 is not missing code but **unsettled contract**. A documentation audit after 0.19 found a number of places where the documented promise and the implemented behavior had drifted apart. The documentation now states the implemented behavior; each such place is recorded below as a decision, because "document it" and "change it" are both still possible until the freeze and only one of them is possible after it.
 
-### 1. Error model (landed; verify during the release audit)
+There is no target date. Building features has repeatedly uncovered underlying problems (structured errors led to exact path segments; stricter coercion led to the container empty-string rule), and 0.x is where those fixes are still cheap. v1.0 waits until real use stops turning up such problems. The plan below is an order of work, not a schedule.
 
-The unified structured error contract is in place:
+## Exit criteria for v1.0
 
-- **Structured error codes** (e.g. `STRING_TOO_SHORT`, `INVALID_EMAIL`) for programmatic handling and i18n. Stable machine handles decouple error identity from human wording, so messages can be reworded freely after v1.0.
-- **Full error paths** for nested structures (`user.address.street`) instead of bare leaf keys.
-- **Message placeholders** (`{value}`, `{index}`, `{min}`, …) for custom messages and localization.
-- A single `ValidationException::getErrors(string|array|null $path = null)` accessor returning a flat list of `ValidationError` objects. `ValidationError` is JSON-serializable, exposes both `getPath()` and `getSegments()`, and accepts a segment list in its constructor for exact custom paths.
+- [ ] Every decision in Phase 1 is closed: either implemented, or explicitly confirmed as the 1.0 behavior and covered by a test that pins it.
+- [ ] The Phase 2 composition features are built, or consciously deferred with a note on why they cannot force a breaking change later.
+- [ ] Every class, trait, and protected member in `Lemmon\Validator` is either part of the documented public API or marked `@internal` (Phase 3).
+- [ ] A written stability policy states what a 1.x release may and may not change (Phase 3).
+- [ ] Documentation examples are executed in CI, so they cannot drift again (Phase 4). The other Phase 4 items are useful but do not gate the release.
+- [ ] A release candidate has run in the production consumers for a full release cycle without requiring a breaking fix (Phase 5).
 
-Before v1.0, perform one final naming/parameter audit of `ValidationCode` and the JSON error shape. After v1.0, codes and serialized field names are stable integration contracts.
+## Phase 1 — Settle the contract
 
-Open questions for that audit:
+Each item lists the behavior today, why it must be settled before the freeze, and a recommendation. Items are ordered by how much integrators will build on them.
 
-- **`segments` in the JSON shape.** `jsonSerialize()` emits `{path, code, message, params}`, so API consumers only receive the ambiguous dotted path even though `getSegments()` exists precisely because dotted paths are ambiguous. Adding the field after v1.0 changes the serialized contract; decide before.
-- **Code prefix convention.** Format codes are unprefixed (`EMAIL`, `URL`, `UUID`) while size codes carry a type prefix (`STRING_TOO_SHORT`, `ARRAY_TOO_FEW_ITEMS`), and `NOT_EMPTY` is shared by strings and arrays while length codes are split per type. Pick one rule and apply it once. (All codes stay UPPER_SNAKE string constants on `ValidationCode`.)
+Every item closes in one of two ways: **reject the dubious input**, or **confirm today's behavior** and pin it with a test. Rejecting is also the safe direction for versioning: loosening a rule in 1.x is backward compatible, tightening one is a breaking change. An item that seems to need a new mechanism is a signal to pick the simpler of those two outcomes instead.
 
-### 2. Deprecation cleanup (landed)
+To keep this from turning into an open-ended audit: an item is done once it has a decision and a pinning test, and a new item is added only for behavior reproducible with realistic input. Wording problems in the docs are fixed in the docs and do not reopen the contract.
 
-The deprecated aliases `addValidation`, instance `allOf`, instance `anyOf`, instance `not`, and `oneOf` are removed; migration notes are in `CHANGELOG.md`. The combinators live on `Validator::` (and as instance `satisfiesAll`/`satisfiesAny`/`satisfiesNone`); allowed-value validation uses `in()`.
+### 1.1 `pipe()` type contract
 
-### 3. Schema posture and type coverage
+- **Today:** `pipe()` is documented as "same-type" but does not check what the callable returns. `Validator::isInt()->pipe('strval')` returns a string, and `Validator::isString()->pipe('intval')` returns an integer. The only differences from `transform()` are that `pipe()` is variadic, always skips null, and reindexes list results. The internal type context (`PipelineContext`) tracks only "is the value currently a list".
+- **Why now:** this is the feature the library protects. Its promise should be exact, and enforcing it later would break chains that rely on the current leniency.
+- **Options:** (a) enforce — after each `pipe()` step, require the result to match the current type (the validator's type, or the type produced by the last `transform()`), failing otherwise; (b) keep as-is and define `pipe()` purely as "variadic `transform()` that skips null and keeps lists contiguous".
+- **Recommendation:** (a), reported as an ordinary `INVALID_TYPE` validation failure so that no new error channel is needed. A `pipe()` step returning `null` stays allowed (it is how a sanitizer says "nothing left"; `required()` then fails).
+- **Done when:** the behavior is tested for every validator type and the docs drop the "open decision" warning.
 
-- `strict()` — landed: rejects undeclared keys with `UNRECOGNIZED_KEY`, completing the default / `passthrough()` / `strict()` trio.
-- `strictAll()` — deferred until a real nested config needs it (the motivating config is flat, so `strict()` covers it). A recursive counterpart to `coerceAll()`, but not a straight copy: coercion has no opposite setting, while strictness does (`passthrough()`). Open question: when it reaches a nested schema that explicitly called `passthrough()` (e.g. opaque metadata via `isAssociative([])->passthrough()`), should it override that choice (breaking the author's intent) or respect it (each schema must then track whether its posture was set explicitly, state that `clone()` and the section 4 composition helpers would have to carry)? Settle alongside `merge()`, which faces the same posture-conflict question.
-- `isInstance(ClassName::class)` — landed: validates `instanceof` a class, interface, or enum, reporting `INVALID_TYPE` with the class name as `expected`.
+### 1.2 Extension contract (subclassing)
 
-### 4. Features that stress the internals (build during 0.x)
+- **Today:** every concrete validator is a non-final class with `protected` hooks (`validateType()`, `coerceValue()`, `addValidationStep()`, `buildValidationOperation()`, `$pipeline`, …). The custom-validation guide shows subclassing a concrete validator to add fluent helpers; the README says subclasses are unnecessary. `FieldValidator` methods declare `self` as their return type while subclass methods declare `static`.
+- **Why now:** anything `protected` on a non-final class is public contract for subclassers. Shipping 1.0 as-is freezes the internal throw-based protocol, which rules out later internal changes such as signalling failures without exceptions.
+- **Recommendation:** support exactly one pattern — subclass a concrete validator and build helpers from public methods — and nothing else. Mark all protected members `@internal`. Decide whether custom _types_ (a new `FieldValidator` subclass with its own `validateType()`) are supported; the default answer is no, use `isInstance()` or `satisfies()`. Normalize every fluent return type to `static`.
+- **Done when:** the guide, README, and class docblocks state the same rule, and return types are uniform.
+
+### 1.3 Error contract audit
+
+Codes, param names, and the JSON shape become integration contracts at 1.0. The catalog is documented in `docs/guides/error-handling.md`; the following inconsistencies need one deliberate pass.
+
+- **Code naming.** Format codes are unprefixed (`EMAIL`, `URL`, `UUID`) while size codes carry a type prefix (`STRING_TOO_SHORT`, `ARRAY_TOO_FEW_ITEMS`). `NOT_EMPTY` is shared by strings and arrays while length codes are split per type, and `notEmpty()` on an array reports `NOT_EMPTY` where `minItems(1)` reports `ARRAY_TOO_FEW_ITEMS`. Pick one rule and apply it once. (All codes stay UPPER_SNAKE string constants on `ValidationCode`.)
+- **`INVALID_TYPE` params.** A type-check failure carries `expected`; a rule receiving the wrong type after a transformation carries `actual`. No error carries both. Emit both wherever both are known, or split the second case into its own code.
+- **`expected` vocabulary.** `isArray()` reports `array` for a non-array and `indexed_array` for a non-list array; `isObject()` reports `stdClass`; `isAssociative()` reports `associative_array`. Fix the vocabulary and document it as closed.
+- **Numeric family.** `gt(0)` → `GREATER_THAN {threshold}`, `positive()` → `POSITIVE {}`, `gte(0)` and `nonNegative()` → `NUMBER_TOO_SMALL {min}`. Decide whether the sign helpers are aliases of the comparison rules (same code and params) or distinct rules.
+- **Param names.** `min`/`max`, `threshold`, `length`, `divisor`, `variant`, `version`, `expected`, `allowed`, `value`, `field`, `others`, `key`. Confirm each, and decide whether enum-valued params report the case name (today) or the backed value.
+- **`segments` in the JSON shape.** `jsonSerialize()` emits `{path, code, message, params}`, so API consumers receive only the ambiguous dotted path even though `getSegments()` exists precisely because dotted paths are ambiguous. Adding the field after 1.0 changes the serialized contract; decide before.
+- **Operand errors.** `anyOf`/`allOf`/`not` and `satisfies(validator)` discard the operand's errors and report one `ANY_OF`/`ALL_OF`/`NONE_OF`/`CUSTOM` error with empty params. Confirm this, or carry the operand errors in params.
+- **Exception message.** `ValidationException::getMessage()` is a pretty-printed JSON dump of every error, including params that may hold submitted values. State that its format is not contract.
+
+### 1.4 Rule context: `$key` and `$input`
+
+- **Today:** rule callables receive `($value, $key, $input)`. `$input` is the immediate parent container (not the root payload), taken after the parent's own coercion and `filterEmpty()` but before any member is validated — siblings are not coerced, transformed, validated, or defaulted, yet the container can differ from what the caller passed (a `stdClass` under `isObject()->coerce()`, a filtered and reindexed list under `filterEmpty()`). `$key` is the field name, the list index as a string, or `''` at the root. The same two parameters are public on `validate()` and `tryValidate()`.
+- **Why now:** cross-field rules are written against this, and `conditional()` (Phase 2) will be defined in terms of it.
+- **Recommendation:** freeze "immediate parent, raw" as the contract, since schema-level rules already provide the validated view. Decide whether `$key`/`$input` stay public parameters of `validate()`/`tryValidate()` or become an internal entry point.
+
+### 1.5 Coercion matrix
+
+The matrix is documented in `docs/getting-started/core-concepts.md#coercion-reference`. Coercion changed in five breaking ways in 0.17, so it is the area most recently in motion. Confirm or change each edge. Where the note says "reject", that is the fail-closed default:
+
+- `isString()->coerce()` converts `false` to `''`, which then passes `required()`. Reject booleans; a boolean reaching a string field is a mistake, not a string.
+- `isString()->coerce()` renders floats with PHP's `precision` ini setting, so the result can differ between environments.
+- `isInt()->coerce()` rejects whitespace-padded strings (`' 5'`); `isFloat()->coerce()` accepts them (`' 1.5 '`), because it defers to `is_numeric()`. Make the two agree by rejecting padded strings in both; `pipe('trim')` is not available before coercion, so callers who need it trim the raw input.
+- `isArray()->coerce()` silently drops the keys of an associative array and wraps any scalar, including `false` and `0`, into a one-item list. Confirm both are wanted, given that `isAssociative()` and `isObject()` refuse the analogous cross-shape conversions.
+- `isBool()->coerce()` accepts `true/on/1` and `false/off/0`; `yes`/`no` are rejected. Confirm the vocabulary is closed.
+- `isFloat()` accepts `NAN` and `INF`, and range rules let `INF` through `min()`. This is reachable from external input: `'1e309'` coerces to `INF`, and `json_decode('1e309')` produces `INF` before validation starts; `json_encode()` then fails on the validated output. Decide whether non-finite floats are valid floats; rejecting them by default is the stricter, safer choice.
+
+### 1.6 Validators as operands
+
+- **Today:** a validator passed to `satisfies()`, `satisfiesAny/All/None()`, `contains()`, or the static combinators is a pass/fail check. The outer value is returned unchanged, so `Validator::anyOf([Validator::isInt()->coerce()])->validate('5')` returns the string `'5'`. `required()` on an operand does not make the outer value required, because the outer rule is skipped for null; it still applies to what the operand itself evaluates (a null item under `contains()`, or a value the operand's own coercion turns into null).
+- **Why now:** `anyOf()` is the natural way to express a union, and users will expect the matching branch's output (as Zod and Valibot unions return). Changing the return value after 1.0 is breaking.
+- **Recommendation:** keep assertion semantics everywhere, including `Validator::anyOf()`. Returning the matching branch's output would need rules for ties, ordering, and nested errors; a union that transforms is better written as an explicit `transform()` after the check. The behavior is documented; pin it with a test and close the item.
+
+### 1.7 Rule invocation
+
+- **Today:** every rule is called with three arguments. PHP's built-in functions reject surplus arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`, while `pipe('trim')` works because transformations pass one argument. Separately, a rule that receives a value of the wrong type is detected by inspecting the `TypeError` stack trace and message text.
+- **Recommendation:** keep the restriction; it is documented, the failure is loud and immediate, and wrapping a built-in in a closure is one line. Arity detection would add reflection for a convenience. Do add tests that pin the existing `TypeError` detection on every supported PHP version, since it depends on engine message wording.
+
+### 1.8 `default()` semantics
+
+- **Today:** a default is returned exactly as given — not coerced, validated, or piped. On a schema validator `->default([])` yields `[]`, not the nested fields' defaults. A default also replaces an explicit `null`, not only a missing key.
+- **Recommendation:** confirm "returned as given" and close the item. Cascading nested defaults can be added later as a separate, additive method if a real config needs it; it does not require changing `default()`.
+
+### 1.9 Smaller contract points
+
+- **`outputKey()` collisions.** Two fields resolving to the same output key silently overwrite (later wins). Throw `InvalidArgumentException` when the schema is built.
+- **Settings vs. pipeline steps.** `filterEmpty()` and `items()` always run before the pipeline, wherever they are chained, unlike everything else in the fluent API. Confirm and keep documented, or make them ordered steps.
+- **Item paths after list preprocessing.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list. `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and an associative input reports by position instead of by key. Errors therefore cannot be mapped back to the submitted input. Keep this as documented rather than tracking original keys through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
+- **Exceptions from callables.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `tryValidate()`. Confirm that "validate first, then transform" is the contract and that no callable exception is ever converted to a validation error.
+- **`tryValidate()` result.** The tuple shape `[bool, mixed, list<ValidationError>]` and the failure-case data element (the input after coercion, never partial output) become contract. Confirm both.
+- **Format rules.** `url()` accepts any scheme (`mailto:`, `javascript:`); `email()` rejects internationalized addresses; `uuid()` with `UuidVariant::Any` accepts version 6 although the enum has no `V6` case, and rejects the nil UUID and version 8. Decide what is fixed and what may track PHP's `filter_var()` behavior, and record it in the stability policy (3.2).
+
+## Phase 2 — Features that stress the internals
 
 These are additive in principle, but they exercise schema cloning, nested error paths, and validator composition harder than anything so far. Building them before the freeze lets any underlying problems they uncover be fixed while breaking changes are still cheap.
 
-- `partial()`, `pick()`, `omit()`, `merge()` for schema variations (PATCH requests, API versioning).
-- `Validator::conditional($discriminator, [...])` for polymorphic data (select a schema based on input).
+- **`partial()`, `pick()`, `omit()`, `merge()`** for schema variations (PATCH requests, API versioning). Open questions: does `partial()` only drop `required()`, or also suppress `default()` (a PATCH must not fill in defaults for fields the client did not send)? How does `merge()` resolve conflicting postures (`strict()` vs. `passthrough()`) and duplicate keys? These need read access to a schema's fields, which is private today.
+- **`Validator::conditional($discriminator, [...])`** for polymorphic data (select a schema based on input). It depends on 1.4 (what the discriminator reads) and 1.6 (whether the selected branch produces the output). It is also the first-class answer to "required when", which rules cannot express because they skip null; today that is handled by a schema-level `satisfies()`.
+- **`strictAll()`** — deferred until a real nested config needs it (the motivating config is flat, so `strict()` covers it). A recursive counterpart to `coerceAll()`, but not a straight copy: coercion has no opposite setting, while strictness does (`passthrough()`). Open question: when it reaches a nested schema that explicitly called `passthrough()` (e.g. opaque metadata via `isAssociative([])->passthrough()`), should it override that choice (breaking the author's intent) or respect it (each schema must then track whether its posture was set explicitly, state that `clone()` and the composition helpers would have to carry)? Settle alongside `merge()`, which faces the same posture-conflict question.
 
-### 5. Public surface and typing contract
+Minimum before 1.0: `partial()` and `conditional()` at least as working prototypes, because they are the two that can force changes to existing behavior. `pick()`/`omit()`/`merge()` may follow in 1.x if the prototypes show they need nothing new from the core.
 
-- Audit every class in the runtime namespace and mark implementation-only types `@internal` or remove them before the namespace becomes stable. `PipelineType` was removed because it was unused internal metadata; `MixedValidator`, `PipelineStep`, and `PipelineContext` are implementation details.
-- Keep the v1.0 promise precise: Lemmon provides runtime validation and transformation. Because arbitrary `transform()` calls can change output type and validators are mutable, `validate()` and the data element of `tryValidate()` remain `mixed`; static schema-output inference is not part of the v1.0 contract.
-- Decide whether subclassing `FieldValidator` is supported. The current extension point is `satisfies()`/`transform()`, so unsupported inheritance should be made explicit before v1.0 rather than left accidental.
+## Phase 3 — Freeze the public surface
 
-### 6. Release hygiene
+### 3.1 Namespace audit
 
-- Docs refresh: ensure `README.md`, `docs/`, and `llms.txt` match the final v1.0 surface.
-- Run a focused mutation-testing pilot over coercion, null/default/required flow, and structured path aggregation before freezing their behavior.
-- Record a small performance baseline for `validate()`, `tryValidate()`, and nested schema failures. `tryValidate()` currently uses exceptions internally, so failure-heavy workloads should be measured even though no public optimization is required for v1.0.
-- Confirm the PHP 8.3–8.5 CI matrix and lowest-supported dependency installation before tagging the release candidate.
+- Mark implementation-only types `@internal` or remove them. `MixedValidator`, `PipelineStep`, and `PipelineContext` already are; the traits (`NumericConstraintsTrait`, `AllowedValuesTrait`, `SchemaValidatorOptionsTrait`) and all protected members are not.
+- Decide `final` for classes that are not meant to be extended (`Validator`, `ValidationException`), consistent with 1.2.
+- Keep the typing promise precise: Lemmon provides runtime validation and transformation. Because arbitrary `transform()` calls can change output type and validators are mutable, `validate()` and the data element of `tryValidate()` remain `mixed`; static schema-output inference is not part of the v1.0 contract.
+
+### 3.2 Stability policy
+
+Write a short policy, linked from the README, stating what semantic versioning covers:
+
+- **Covered:** public classes and method signatures; error codes, param names, and the JSON error shape; the coercion matrix; pipeline ordering; null handling.
+- **Not covered:** message wording; `@internal` types and protected members; the `ValidationException` message format; exact acceptance of format rules that delegate to PHP (`email()`, `url()`, `hostname()`), which may shift with PHP itself.
+
+## Phase 4 — Verification
+
+- **Executable documentation.** The post-0.19 audit found examples that returned different results than their comments claimed. Extract the PHP examples from `README.md`, `docs/`, and `llms.txt` (or mirror them as tests) and run them in CI.
+- **Coercion matrix tests.** One table-driven test per validator covering every row of the matrix in 1.5, including the rejected inputs.
+- **Mutation testing pilot** over coercion, the null/default/required flow, and structured path aggregation before freezing their behavior.
+- **Consumer-side static analysis.** PHPStan runs on `src` only. Add a small consumer fixture (fluent chains, subclass helpers, result handling) analysed at max level, so the typing experience integrators get is checked rather than assumed.
+- **PHP matrix.** CI already covers PHP 8.3–8.5; keep it green through the release candidate, with particular attention to 1.7. (A lowest-dependency job is unnecessary: the runtime depends only on PHP and `mbstring`.)
+- **Performance baseline.** An informal measurement on v0.19.0 (PHP 8.5 CLI, opcache off) is recorded here for reference; commit a repeatable script before the release candidate.
+
+  | Case                                       | Time per run |
+  | ------------------------------------------ | ------------ |
+  | Five-field schema, one nested level, valid | ~6 µs        |
+  | Same schema, seven errors                  | ~32 µs       |
+  | `anyOf()` of four, first operand matches   | ~0.6 µs      |
+  | `anyOf()` of four, last operand matches    | ~7 µs        |
+  | 200-row list of two-field schemas, valid   | ~0.4 ms      |
+  | Same list, every row invalid (400 errors)  | ~1.8 ms      |
+
+  Failures cost roughly five times a success because failures are signalled internally with exceptions, each of which JSON-encodes its errors on construction. That is not a blocker for 1.0, and it stays fixable afterwards only if 1.2 keeps the internal protocol out of the public contract.
+
+## Phase 5 — Release mechanics
+
+- **Package hygiene.** Add `.gitattributes` with `export-ignore` so Composer dist archives omit tests, docs, and the Node/Husky tooling.
+- **Upgrade guide.** One document covering every breaking change from the last 0.x to 1.0, drawn from the changelog.
+- **Docs refresh.** Final pass over `README.md`, `docs/`, and `llms.txt` against the frozen surface; remove the pre-1.0 notice and the "open decision" notes.
+- **Release sequence.**
+
+  | Release    | Content                                                                                           |
+  | ---------- | ------------------------------------------------------------------------------------------------- |
+  | 0.20       | Phase 1 decisions that change behavior (breaking), with migration notes                           |
+  | 0.21       | Phase 2 features; Phase 3 `@internal`/`final` markers                                             |
+  | 1.0.0-rc.1 | Feature and contract freeze; Phase 4 complete                                                     |
+  | 1.0.0      | The release candidate, unchanged, after it has run in production consumers without a breaking fix |
+
+  More 0.x releases are fine if a phase uncovers further problems; that is what 0.x is for.
 
 ## Post-1.0 (additive, against a frozen API)
 
@@ -78,16 +184,23 @@ None of these touch the public contract, so they are strictly better landed afte
 - `dependencies()` — cross-field dependencies.
 - Tuple validation / `additionalItems()` for arrays.
 
+### Ergonomics (considered)
+
+- A public type-agnostic factory (today `MixedValidator` is internal and reachable only through the combinators) for fields that accept any value but still need `required()`, `default()`, or `transform()`.
+- A custom message for the type check itself, e.g. `Validator::isInt('Must be a number')`; today only codes allow rewording `INVALID_TYPE`.
+- A helper that groups errors by path for form rendering.
+- `UuidVariant::V6` and `V8` cases.
+
 ### Quality (ongoing)
 
 - Property-based tests for core validators (string patterns, numeric constraints).
-- Performance benchmarking for hot paths (`validate`, `tryValidate`, schema validation).
+- Performance benchmarking for hot paths (`validate`, `tryValidate`, schema validation), and an exception-free internal failure path if the baseline ever warrants it.
 
 ## Beyond core (likely separate packages)
 
 Kept for context; intentionally out of the lightweight core scope. Adoption is a secondary concern, so only pursue the cheap, well-aligned ones.
 
-- **Framework middleware** (e.g. a PSR-15 / Laravel / Symfony bridge) — the most reasonable of these and an adoption aid. Thin glue: wrap `validate()`, map `ValidationException` to a 422 response. Low effort, but only worthwhile after the structured error model lands (the point is machine-readable errors in the response).
+- **Framework middleware** (e.g. a PSR-15 / Laravel / Symfony bridge) — the most reasonable of these and an adoption aid. Thin glue: wrap `validate()`, map `ValidationException` to a 422 response. Low effort, and worthwhile once the error contract (1.3) is frozen, since the point is machine-readable errors in the response.
 - **Schema export to a standard format** (OpenAPI / JSON Schema) for frontend/backend sync — one-directional only. Depends on built-in constraints carrying machine-readable metadata, which the error model introduces; closures from `satisfies()`/`transform()` are not introspectable, so export covers only the declarative surface. (No `fromJson()` / round-trip: arbitrary closures cannot be reconstructed, and a lossy serializer that silently drops custom rules would be a footgun.)
 - **Database-driven validation** (e.g. `lemmon/validator-doctrine`) — a `fromDatabaseTable()` generator that derives a validator from DB schema. Niche, heavy deps; far-future. (Rules that _query_ the DB need no core support — use `satisfies()`.)
 
@@ -95,6 +208,7 @@ Kept for context; intentionally out of the lightweight core scope. Adoption is a
 
 - `filled()` — use `required()` + `notEmpty()` (optionally `nullifyEmpty()` or `pipe('trim')`).
 - `optional()` / `nullable()` — redundant; fields are optional by default.
-- `when()` — use external control flow or context-aware `satisfies()`.
+- `when()` — use external control flow, a schema-level `satisfies()`, or `conditional()` once it lands.
+- Async validation — rules run synchronously; wrap remote checks in `satisfies()`.
 - Specialized string / identifier / type-conversion helpers (trim/slugify/case, cuid2/nanoid/ulid, `toDateTime()`, JSON decode) — use `transform()`/`satisfies()` with external libraries.
 - Validation analytics, A/B testing, result caching — out of scope for a focused validation core.

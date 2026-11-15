@@ -38,6 +38,17 @@ $evenNumberValidator = Validator::isInt()->satisfies(
 );
 ```
 
+### What a Rule Receives and Returns
+
+- A rule is called with three arguments, `($value, $key, $input)`, and its result is cast to `bool`.
+- Rules are **skipped when the value is `null`**. Add `required()` if null must fail.
+- PHP's built-in functions reject surplus arguments, so a bare function name does not work as a
+  rule: `->satisfies('ctype_digit')` throws `ArgumentCountError`. Wrap it instead:
+  `->satisfies(fn($value) => ctype_digit($value))`. (`pipe()` and `transform()` pass a single
+  argument, so `->pipe('trim')` is fine.)
+- A rule may throw a `ValidationException` to report its own structured errors; see
+  [Conditional Requirements](#conditional-requirements). Any other exception propagates to the caller.
+
 ## Context-Aware Validation
 
 Custom validators receive three parameters: `$value`, `$key`, and `$input`, enabling sophisticated validation logic.
@@ -48,14 +59,33 @@ Custom validators receive three parameters: `$value`, `$key`, and `$input`, enab
 $contextValidator = Validator::isString()->satisfies(
     function ($value, $key, $input) {
         // $value - the current field value being validated
-        // $key - the field name (in schema validation) or null
-        // $input - the complete input data being validated or null
+        // $key   - the field name inside a schema, the index (as a string) inside a list,
+        //          or '' when the validator runs on its own
+        // $input - the container the field sits in, or null when the validator runs on its own
 
         return true; // Your validation logic here
     },
     'Custom validation message'
 );
 ```
+
+`$input` is the **immediate parent** of the field (the nested array or object for a nested schema,
+the list for a list item), not the root payload. Its members are still raw: sibling values are
+**not** coerced, transformed, or validated yet, and defaults are not applied. Compare against them
+defensively, or put the rule on the enclosing schema, where it receives the validated output (see
+[Conditional Requirements](#conditional-requirements)).
+
+The container itself, however, has already been prepared by its own validator, so it is not
+necessarily what the caller passed in:
+
+- **Container coercion has run.** A field of `Validator::isObject()->coerce()` receives a
+  `stdClass` as `$input` even when the caller supplied an array, so read it with `$input->name`,
+  not `$input['name']`. A field of `Validator::isAssociative()->coerce()` receives an array even
+  when the caller supplied an object. An item of `Validator::isArray()->coerce()` receives the
+  resulting list, with the keys of an associative input already dropped.
+- **`filterEmpty()` has run.** Validating `['', 'x']` with `filterEmpty()` hands the item rule
+  `$key === '0'` and `$input === ['x']`. Offsets refer to the filtered list, not to the original
+  input.
 
 ### Password Confirmation Example
 
@@ -91,27 +121,74 @@ $validData = $registrationSchema->validate([
 
 ### Field Dependency Validation
 
-Validate fields based on other field values:
+Constrain a value based on another field. The rule runs only when the field has a value:
 
 ```php
-$conditionalValidator = Validator::isString()->satisfies(
+$vatNumberValidator = Validator::isString()->satisfies(
     function ($value, $key, $input) {
-        // If account type is 'business', company name is required
-        if (isset($input['account_type']) && $input['account_type'] === 'business') {
-            return !empty($value);
-        }
-        return true; // Optional for non-business accounts
+        // A VAT number, when given, must carry the prefix of the selected country
+        $country = $input['country'] ?? null;
+
+        return is_string($country) && str_starts_with($value, $country);
     },
-    'Company name is required for business accounts'
+    'VAT number must start with the country code'
 );
 
 $accountSchema = Validator::isAssociative([
-    'account_type' => Validator::isString()
-        ->required()
-        ->in(['personal', 'business']),
-    'company_name' => $conditionalValidator
+    'country' => Validator::isString()->required()->length(2),
+    'vat_number' => $vatNumberValidator
 ]);
 ```
+
+### Conditional Requirements
+
+"Field B is required when field A has a certain value" cannot be written as a rule on field B: rules
+are skipped for `null`, so the rule never runs for the very case it is meant to catch. Put the rule
+on the enclosing schema instead. A schema-level rule runs after every field has validated and
+receives the validated output, with coercion, transformations, and defaults already applied:
+
+```php
+use Lemmon\Validator\ValidationCode;
+use Lemmon\Validator\ValidationError;
+use Lemmon\Validator\ValidationException;
+
+$accountSchema = Validator::isAssociative([
+    'account_type' => Validator::isString()->in(['personal', 'business'])->required(),
+    'company_name' => Validator::isString()->pipe('trim')->nullifyEmpty(),
+])->satisfies(
+    fn(array $account) => $account['account_type'] !== 'business'
+        || ($account['company_name'] ?? null) !== null,
+    'Company name is required for business accounts'
+);
+```
+
+That reports the error at the schema's own path. To report it on the field, throw a
+`ValidationException` holding a `ValidationError` with the field's path:
+
+```php
+$accountSchema = Validator::isAssociative([
+    'account_type' => Validator::isString()->in(['personal', 'business'])->required(),
+    'company_name' => Validator::isString()->pipe('trim')->nullifyEmpty(),
+])->satisfies(function (array $account): bool {
+    if ($account['account_type'] === 'business' && ($account['company_name'] ?? null) === null) {
+        throw new ValidationException([
+            new ValidationError(
+                ['company_name'],
+                ValidationCode::REQUIRED,
+                'Company name is required for business accounts',
+            ),
+        ]);
+    }
+
+    return true;
+});
+
+// ['account_type' => 'business'] fails with REQUIRED at path 'company_name'
+```
+
+The path you give is relative to the schema the rule is attached to; outer schemas prepend their
+own segments as the error bubbles up. Schema-level rules run only when all fields are valid, so
+field errors and schema-level errors are not reported in the same run.
 
 ### Cross-Field Validation
 
@@ -312,6 +389,32 @@ See the [Error Handling Guide](error-handling.md#structured-errors) for the full
 - Validators that frequently receive specification updates or new variants
 - Production applications requiring comprehensive validation features
 
+## Using Another Validator as a Rule
+
+`satisfies()` also accepts a validator, as do `satisfiesAny()`, `satisfiesAll()`, `satisfiesNone()`,
+and the static `Validator::anyOf()` / `allOf()` / `not()`. The operand is used as a **pass/fail
+check only**:
+
+```php
+$validator = Validator::isString()->satisfies(
+    Validator::isString()->pipe('trim')->minLength(1),
+    'Must not be blank'
+);
+
+$validator->validate('  x '); // Returns: '  x ' (the operand's trim does not change the output)
+```
+
+- The value continues through the outer chain unchanged. Coercion, transformations, and defaults
+  on the operand affect only whether the operand passes.
+- The operand's own errors are discarded; the failure is reported once, with the outer rule's
+  message and code (`CUSTOM`, `ANY_OF`, `ALL_OF`, or `NONE_OF`).
+- `required()` on an operand does not make the outer value required: the outer rule is skipped
+  for `null`, so the operand never sees a missing value. Call `required()` on the outer validator.
+  It still applies to whatever the operand itself evaluates. `contains()` runs its operand against
+  each item, so `contains(Validator::isString()->required())` does not accept a `null` item; and
+  an operand whose own coercion or pipeline turns the value into `null` (an integer operand
+  coercing `''`, for instance) then fails its `required()`.
+
 ## Cross-Item Array Validation
 
 For validations that need to check relationships across multiple array items (like uniqueness, ordering, or dependencies), use `satisfies()` on the array validator. This runs **after** item validation, so you receive the validated data structure.
@@ -424,20 +527,9 @@ $emailDeliverabilityValidator = Validator::isString()
     );
 ```
 
-### Async Validation (with Promises/Futures)
-
-```php
-// Note: This is a conceptual example - the library currently doesn't support async
-$asyncValidator = Validator::isString()
-    ->satisfies(
-        function ($value) {
-            // In a real async implementation, this would return a Promise
-            $apiResponse = $this->httpClient->get("/validate/{$value}");
-            return $apiResponse->getStatusCode() === 200;
-        },
-        'Value failed remote validation'
-    );
-```
+Validation is synchronous: a rule that calls a remote service blocks until it returns, and an
+exception it throws (a timeout, for example) propagates to the caller rather than becoming a
+validation error. Catch it inside the rule if a failed lookup should count as invalid.
 
 ### Conditional Validation Logic
 
@@ -461,70 +553,84 @@ $conditionalValidator = Validator::isString()->satisfies(
 );
 ```
 
-## Extending Core Validators
+## Reusable Domain Validators
 
-Sometimes a project needs a richer, domain-specific validator (e.g., domains, SKU formats, internal identifiers) with its own fluent helpers. You can create these by subclassing the appropriate Lemmon validator and preconfiguring the shared pipeline logic.
+Sometimes a project needs a domain-specific validator (domains, SKU formats, internal identifiers)
+that is configured once and used in many schemas.
 
-### Example: Domain Validator With Convenience Methods
+### Preferred: A Factory Function
+
+A function that returns a freshly configured validator needs nothing beyond the public API, and
+every caller gets its own instance to extend:
 
 ```php
 namespace App\Validation;
 
-use App\Domain;
+use Lemmon\Validator\StringValidator;
+use Lemmon\Validator\Validator;
+
+final class Rules
+{
+    public static function domain(): StringValidator
+    {
+        return Validator::isString()
+            ->pipe(
+                'trim',
+                'strtolower',
+                fn(string $value) => str_starts_with($value, 'www.') ? substr($value, 4) : $value,
+                fn(string $value) => rtrim($value, '.'),
+            )
+            ->nullifyEmpty()
+            ->domain('Must be a valid domain name');
+    }
+}
+
+$domain = Rules::domain()->required()->validate('WWW.Example.com.'); // 'example.com'
+```
+
+### When You Need Your Own Fluent Methods: A Subclass
+
+If the validator should offer extra chainable methods, subclass the concrete validator that matches
+your base type and build those methods from the public API:
+
+```php
+namespace App\Validation;
+
 use Lemmon\Validator\StringValidator;
 
 final class DomainValidator extends StringValidator
 {
     public function __construct()
     {
-        // Build on top of the standard string validator pipeline
         $this->pipe(
             'trim',
             'strtolower',
-            fn($value) => str_starts_with($value, 'www.') ? substr($value, 4) : $value,
-            fn($value) => rtrim($value, '.')
+            fn(string $value) => str_starts_with($value, 'www.') ? substr($value, 4) : $value,
+            fn(string $value) => rtrim($value, '.'),
         )
-        ->nullifyEmpty()
-        ->satisfies(
-            fn($value) => substr_count($value, '.') > 0
-                && filter_var($value, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME),
-            'HOSTNAME_INVALID'
-        );
+            ->nullifyEmpty()
+            ->domain('Must be a valid domain name');
     }
 
-    public function ensureUnique(): self
+    public function mustBeRoot(): static
     {
         return $this->satisfies(
-            fn($value) => !Domain::fromDomain($value, silent: true),
-            'DOMAIN_DUPLICATE'
+            fn(string $value) => substr_count($value, '.') === 1,
+            'Must be a root domain',
+            'DOMAIN_NOT_ROOT',
         );
     }
 
-    public function mustBeRoot(): self
-    {
-        return $this->satisfies(
-            fn($value) => substr_count($value, '.') === 1,
-            'DOMAIN_NOT_ROOT'
-        );
-    }
-
-    public function mustBeSubdomainOf(string $root): self
+    public function mustBeSubdomainOf(string $root): static
     {
         $root = ltrim($root, '.');
 
         return $this->satisfies(
-            fn($value) => substr_count($value, '.') > 1
-                && str_ends_with($value, '.' . $root),
-            'DOMAIN_NOT_ALLOWED'
+            fn(string $value) => str_ends_with($value, '.' . $root),
+            'Must be a subdomain of {root}',
+            'DOMAIN_NOT_ALLOWED',
+            ['root' => $root],
         );
-    }
-}
-
-final class ValidationRules
-{
-    public static function isDomain(): DomainValidator
-    {
-        return new DomainValidator();
     }
 }
 ```
@@ -532,20 +638,27 @@ final class ValidationRules
 Usage stays fully fluent:
 
 ```php
-$domain = ValidationRules::isDomain()
-    ->ensureUnique()
+$domain = (new DomainValidator())
     ->mustBeSubdomainOf('example.com')
-    ->validate('blog.example.com');
+    ->required()
+    ->validate('Blog.Example.com'); // 'blog.example.com'
 ```
 
-This pattern scales to any custom validator:
+Keep subclasses within these limits:
 
-- Subclass the Lemmon validator that matches your base type (`StringValidator`, `IntValidator`, etc.)
-- Configure the shared pipeline in `__construct` (coercion, transforms, generic `satisfies()` calls)
-- Add expressive helper methods that append more rules and return `$this`
-- Return the custom validator from a project-specific factory (e.g., `ValidationRules::isDomain()`)
+- **Use public methods only.** Build helpers from `satisfies()`, `pipe()`, `transform()`, and the
+  built-in rules. The `protected` members of the validator classes (`validateType()`,
+  `coerceValue()`, `$pipeline`, and the rest) are implementation details and may change in any
+  release, including after 1.0.
+- **Return `static`** from your helpers so chaining keeps your subclass type.
+- **Call your helpers before the inherited ones when order matters.** A subclass method is an
+  ordinary pipeline step and runs in the order written.
+- **Pass the code as the third argument.** `satisfies($rule, $message, $code, $params)`: the
+  second argument is always the human-readable message.
 
-Because these classes extend the core validators, they inherit null handling, error aggregation, coercion, and every other built-in capability, while letting you publish clean, reusable validators for your application.
+> [!NOTE]
+> Which parts of subclassing become a supported 1.0 contract is still being settled (see the
+> [roadmap](../../ROADMAP.md)). The factory-function pattern above is unaffected either way.
 
 ## Testing Custom Validators
 
@@ -592,7 +705,7 @@ class CustomValidatorTest extends TestCase
 
 1. **Keep It Simple**: Custom validators should focus on one specific rule
 2. **Provide Clear Messages**: Error messages should be actionable and specific
-3. **Handle Edge Cases**: Consider null values, empty strings, and invalid types
+3. **Handle Edge Cases**: Rules never receive `null`, but they do receive empty strings; after a `transform()` they receive whatever type it produced
 4. **Performance**: Avoid expensive operations in frequently-used validators
 5. **Testability**: Write unit tests for complex custom validation logic
 
@@ -625,7 +738,7 @@ $badValidator = Validator::isString()->satisfies(
 
 ## Next Steps
 
-- [Array Validation Guide](array-validation.md) — Logical combinators and complex rules
+- [Array Validation Guide](array-validation.md) — Item rules and cross-item validation
 - [Error Handling Guide](error-handling.md) — Working with validation errors
 - [API Reference - Validator Factory](../api-reference/validator-factory.md) — Complete `satisfies()` reference
 - [Form Validation Examples](../examples/form-validation.md) — See custom validation in action

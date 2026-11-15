@@ -17,6 +17,7 @@ $arrayValidator = Validator::isArray();
 $objectValidator = Validator::isObject();
 $associativeValidator = Validator::isAssociative();
 $boolValidator = Validator::isBool();
+$instanceValidator = Validator::isInstance(DateTimeInterface::class);
 ```
 
 ## Basic Validation Pattern
@@ -117,12 +118,15 @@ $result = $coercing->validate('');    // Returns: null (form-safe!)
 
 Integer coercion accepts integer-form strings but does not truncate decimal strings. `isFloat()`
 accepts floats and integers (widening integers to float, as PHP's `strict_types` mode does) but
-rejects numeric strings unless `coerce()` is enabled. Container validators likewise preserve the
-boundaries between lists, associative arrays, and `stdClass`.
+rejects numeric strings unless `coerce()` is enabled. Without `coerce()`, the container validators
+keep lists, associative arrays, and `stdClass` strictly apart. The exact conversions each validator
+performs are listed in the
+[coercion reference](core-concepts.md#coercion-reference).
 
 ### Empty String Nullification
 
-For explicit control over empty string handling, use `nullifyEmpty()`:
+`coerce()` does not touch empty strings on `isString()`, because `''` is a legitimate string. Use
+`nullifyEmpty()` when an empty text field should count as "no value":
 
 ```php
 // Convert empty strings to null
@@ -139,10 +143,9 @@ $optional = Validator::isString()
 $result = $optional->validate('');        // Returns: 'Not provided'
 $result = $optional->validate('John');    // Returns: 'John'
 
-// Form-safe numeric validation
+// Numeric fields need no nullifyEmpty(): coerce() already maps '' to null
 $safeQuantity = Validator::isInt()
-    ->coerce()
-    ->nullifyEmpty()     // Empty strings → null (not dangerous 0)
+    ->coerce()           // '' → null (not dangerous 0), '5' → 5
     ->required('Quantity is required')
     ->min(1, 'Quantity must be at least 1');
 
@@ -152,10 +155,13 @@ $result = $safeQuantity->validate('5'); // Returns: 5
 
 **When to use `nullifyEmpty()`:**
 
-- **Form validation** where empty fields should be `null`
-- **Optional fields** with meaningful defaults
-- **Database schemas** preferring `NULL` over empty strings
-- **API endpoints** normalizing empty strings to `null`
+- **String fields** where an empty value should be `null`
+- **Optional text fields** with meaningful defaults
+- **Lists** where `[]` should count as "no value"
+
+`nullifyEmpty()` is a pipeline step and runs after the type check, so it is not a substitute for
+`coerce()` on numeric or boolean validators: `Validator::isInt()->nullifyEmpty()->validate('')`
+fails with `INVALID_TYPE`.
 
 ### Execution Order Matters
 
@@ -193,8 +199,7 @@ $formValidator = Validator::isAssociative([
         ->required('Email is required'),  // Enforce requirements
 
     'age' => Validator::isInt()
-        ->coerce()                        // Convert strings to int
-        ->nullifyEmpty()                  // Handle empty fields (form-safe)
+        ->coerce()                        // Convert strings to int; '' → null (form-safe)
         ->min(18, 'Must be 18 or older'), // Optional field with constraints
 ]);
 ```
@@ -218,7 +223,7 @@ $status = Validator::isString()->enum(StatusEnum::class);
 $result = $status->validate('active'); // Valid
 $result = $status->validate('unknown'); // ❌ ValidationException
 
-// PHP UnitEnum (non-backed): match by case name string, or use a mixed validator for enum instances
+// PHP UnitEnum (non-backed): match by case name string; for enum instances use Validator::isInstance()
 $color = Validator::isString()->enum(ColorEnum::class);
 $result = $color->validate('Red'); // Valid (case name)
 $result = $color->validate('Magenta'); // ❌ ValidationException
@@ -292,7 +297,7 @@ $validator = Validator::isString()
 
 ## Method Chaining
 
-All validator methods return the validator instance, enabling fluent chaining:
+All validator methods modify the validator and return that same instance, enabling fluent chaining:
 
 ```php
 $complexValidator = Validator::isString()
@@ -306,14 +311,22 @@ $complexValidator = Validator::isString()
     );
 ```
 
+Because each call mutates the instance, deriving a variant changes the original as well. Fork with
+`clone()` when you want both:
+
+```php
+$email = Validator::isString()->email();
+$requiredEmail = $email->clone()->required(); // $email itself stays optional
+```
+
 ## Data Transformations
 
-Transform and process data after successful validation using the type-aware transformation system.
+Transform values as part of the pipeline. Transformations run in the order written, alongside the validation rules.
 
 ### Basic Transformations
 
 ```php
-// Type-preserving transformations with pipe()
+// Same-type sanitization with pipe()
 $name = Validator::isString()
     ->pipe('trim', 'strtoupper')  // Multiple string operations
     ->validate('  john doe  '); // Returns: "JOHN DOE"
@@ -327,9 +340,11 @@ $count = Validator::isString()
 
 ### When to Use Each Method
 
-- **Use `pipe()`** for same-type operations (string → string, array → array)
+- **Use `pipe()`** for same-type operations (string → string, array → array). It accepts several callables and reindexes list results
 - **Use `transform()`** for type changes (string → array, array → int)
 - **Null handling** - `pipe()` skips null values to avoid type errors, `transform()` skips null by default. Use `transform($fn, skipNull: false)` to process null values.
+
+`pipe()` does not check that your callable really returns the same type; a mismatch surfaces later as an `INVALID_TYPE` error from the next built-in rule. See [Core Concepts](core-concepts.md#pipe---same-type-sanitization).
 
 ```php
 // Correct usage

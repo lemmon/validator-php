@@ -40,20 +40,20 @@ All validators extend `FieldValidator`, which provides:
 
 ### Core Validation Methods
 
-- `validate(mixed $value): mixed` - Throws exception on failure
-- `tryValidate(mixed $value): array` - Returns `[bool $valid, mixed $data, array $errors]`, where `$errors` is a list of `ValidationError` objects (empty on success)
+- `validate(mixed $value): mixed` - Throws `ValidationException` on failure
+- `tryValidate(mixed $value): array` - Returns `[bool $valid, mixed $data, array $errors]`, where `$errors` is a list of `ValidationError` objects (empty on success). On failure `$data` is the input (after coercion, if enabled), not a partially validated result
 
 ### Common Configuration
 
 - `required(): static` - Makes the field mandatory
-- `default(mixed $value): static` - Sets default value for null inputs
+- `default(mixed $value): static` - Sets default value for null inputs; the default is returned as given and is not itself validated
 - `defaultUsing(callable $factory): static` - Builds a fresh default for each null input
 - `coerce(): static` - Enables automatic type conversion
 - `in(array $values): static` - Restricts to specific values (primitive validators only)
 
 ### Custom Validation
 
-- `satisfies(callable|FieldValidator $rule, ?string $message = null): static` - Enhanced custom validation accepting validators or callables
+- `satisfies(callable|FieldValidator $rule, ?string $message = null, ?string $code = null, array $params = []): static` - Custom rule from a callable or another validator
 
 ### Instance Logical Combinators
 
@@ -66,6 +66,14 @@ All validators extend `FieldValidator`, which provides:
 - `Validator::allOf(array $validators)` - Creates validator that must pass all validators
 - `Validator::anyOf(array $validators)` - Creates validator that must pass at least one validator
 - `Validator::not(FieldValidator $validator)` - Creates validator that must NOT pass the validator
+
+Combinators, and validators passed to `satisfies()`, are used as pass/fail checks only. The value
+continues through the chain unchanged: coercion, transformations, and defaults configured on an
+operand do not affect the output. `required()` on an operand does not make the outer value
+required, because the outer rule is skipped for `null` and the operand never sees a missing value;
+call `required()` on the combinator itself. (It still applies to whatever the operand itself
+evaluates: a `null` item checked by `contains()`, or a value the operand's own coercion turns into
+`null`.)
 
 ## Type-Specific Validators
 
@@ -133,13 +141,13 @@ Understanding the validation flow helps debug and optimize your validators:
 
 ## Data Transformations
 
-One of the library's most powerful features is the **type-aware transformation system** that allows you to process and transform data after validation.
+Transformations are pipeline steps: they run in the order written, between the validation rules around them, and each one hands its result to the next step.
 
 ### Two Types of Transformations
 
 #### `transform()` - Type-Changing Transformations
 
-The `transform()` method allows you to change the data type and updates the type context for subsequent operations:
+The `transform()` method replaces the value with whatever the callable returns, including a value of a different type:
 
 ```php
 $result = Validator::isString()
@@ -149,9 +157,9 @@ $result = Validator::isString()
 
 **Key Characteristics:**
 
-- **Changes type context** - Updates internal type tracking
-- **No type coercion** - Returns exactly what the transformer produces
-- **Enables type switching** - Subsequent `pipe()` operations work with the new type
+- **Returns exactly what the callable produces** - No coercion or normalization is applied to the result
+- **Single callable** - One transformation per call
+- **Not caught** - An exception thrown by the callable (other than `ValidationException`) propagates out of `validate()` and `tryValidate()`; validate the format first, then transform
 - **Null handling** - `transform()` skips null by default (most type conversions don't need null). Use `transform($fn, skipNull: false)` to process null values.
 
 **Null Handling Examples:**
@@ -173,9 +181,9 @@ $result = Validator::isArray()
     ->validate(null); // Returns: [] (null converted to empty array)
 ```
 
-#### `pipe()` - Type-Preserving Transformations
+#### `pipe()` - Same-Type Sanitization
 
-The `pipe()` method applies multiple transformations while maintaining the current type context:
+The `pipe()` method applies one or more callables in sequence. It is meant for operations that keep the value's type (trim a string, deduplicate a list):
 
 ```php
 $result = Validator::isString()
@@ -185,31 +193,33 @@ $result = Validator::isString()
 
 **Key Characteristics:**
 
-- **Preserves type context** - Maintains current type for consistency
-- **List preservation** - Reindexes list-array results when an array operation leaves sparse keys
 - **Multiple operations** - Accepts variadic arguments for clean chaining
-- **Null handling** - `pipe()` skips null values to avoid type errors for optional fields
+- **List preservation** - While the value is a list, an array result with sparse keys is reindexed
+- **Null handling** - `pipe()` always skips null values, so optional fields never reach your callables
+- **Same type by convention, not enforcement** - The result is not type-checked or converted
 
-### Type-Aware Transformation Chains
+> [!WARNING]
+> `pipe()` does not verify what your callable returns. `Validator::isInt()->pipe('strval')` yields a
+> string, and a later built-in rule such as `min()` then fails with `INVALID_TYPE`. Use `transform()`
+> when a step changes the type. Whether `pipe()` should enforce the type is an open pre-1.0 decision
+> (see the [roadmap](../../ROADMAP.md)), so do not rely on it passing other types through.
 
-Together, the two methods support readable transformation chains that can deliberately change type:
+### Mixing `pipe()` and `transform()`
+
+Together, the two methods support readable chains that deliberately change type:
 
 ```php
 $result = Validator::isArray()
-    ->pipe('array_unique', 'array_reverse')        // Array operations (maintains array type)
-    ->transform(fn($v) => implode(',', $v))        // Array → String (type switches)
-    ->pipe('trim', 'strtoupper')                   // String operations (works with string)
-    ->transform('strlen')                          // String → Int (type switches again)
+    ->pipe('array_unique', 'array_reverse')        // List operations; the result is reindexed
+    ->transform(fn($v) => implode(',', $v))        // Array → String
+    ->pipe('trim', 'strtoupper')                   // String operations
+    ->transform('strlen')                          // String → Int
     ->validate(['a', 'b', 'a']); // Returns: 3
 ```
 
-**What happens internally:**
-
-1. **Initial type**: `indexed_array` (from `Validator::isArray()`)
-2. **After `pipe()`**: Still `indexed_array`, but array is processed and reindexed
-3. **After first `transform()`**: Type context switches to `string`
-4. **After second `pipe()`**: Still `string`, string operations applied
-5. **After final `transform()`**: Type context switches to `int`
+The only bookkeeping behind this is whether the current value is a list. A validator created with
+`Validator::isArray()` starts as a list; after a `transform()`, the returned value decides (a list
+array keeps the reindexing behavior, anything else turns it off).
 
 ### List Preservation
 
@@ -222,11 +232,17 @@ $result = Validator::isArray()
     ->validate([1, '', 2, 1, 3]); // Returns: [1, 2, 3] (properly reindexed)
 
 // Associative arrays preserve keys
-$result = Validator::isAssociative()
+$result = Validator::isAssociative([
+    'name' => Validator::isString(),
+    'city' => Validator::isString(),
+])
     ->pipe(fn($v) => array_map('strtoupper', $v)) // Keys preserved
     ->validate(['name' => 'john', 'city' => 'paris']);
     // Returns: ['name' => 'JOHN', 'city' => 'PARIS']
 ```
+
+A pipeline step on a schema validator receives the validated output, so it only sees keys the
+schema declares (or all keys with `passthrough()`).
 
 ### Integration with External Libraries
 
@@ -354,14 +370,30 @@ Custom validation functions receive context about the validation:
 $validator->satisfies(
     function ($value, $key, $input) {
         // $value - the current field value
-        // $key - the field name (in schema validation)
-        // $input - the full input data (in schema validation)
+        // $key   - the field name inside a schema, the index (as a string) inside a list, '' otherwise
+        // $input - the container the field sits in, before its members are validated; null at the root
 
-        return $value !== $input['forbidden_value'] ?? null;
+        return $value !== ($input['forbidden_value'] ?? null);
     },
     'Value cannot match the forbidden value'
 );
 ```
+
+Three details matter when you write cross-field rules:
+
+- **`$input` is the immediate parent, not the whole payload.** A field of a nested schema receives
+  that nested array or object; a list item receives the list.
+- **Sibling values in `$input` are raw.** They have not been coerced, transformed, or validated, and
+  defaults have not been applied. Read them defensively.
+- **The container itself has already been prepared by its own validator.** Its coercion and, for
+  lists, `filterEmpty()` run before the members are validated. A field of `isObject()->coerce()`
+  therefore receives a `stdClass` even when the caller passed an array (and a field of
+  `isAssociative()->coerce()` an array even when the caller passed an object), and a list item
+  receives the filtered, reindexed list with `$key` as its position in that list.
+- **Rules skip `null`.** A `satisfies()` rule on a field never runs when that field is missing or
+  null, so it cannot express "required when another field has value X". Put that rule on the
+  enclosing schema instead; see
+  [Conditional Requirements](../guides/custom-validation.md#conditional-requirements).
 
 ## Type Coercion
 
@@ -369,7 +401,8 @@ Without `coerce()`, type factories are strict: integers, floats, lists, associat
 `stdClass` objects remain distinct. The one exception is `isFloat()`, which widens integers to
 floats — the same widening PHP's `strict_types` mode permits — as long as the integer is within
 +/-2^53, where every integer still has an exact float representation; beyond that, widening is
-rejected rather than silently losing precision. Coercion enables the documented conversions:
+rejected rather than silently losing precision. `coerce()` enables the conversions listed in the
+[coercion reference](#coercion-reference) below, for example:
 
 ```php
 // String to Int
@@ -386,17 +419,44 @@ $obj = new stdClass(); $obj->key = 'value';
 $result = $arrayValidator->validate($obj); // Returns: ['key' => 'value']
 ```
 
-Integer coercion accepts integer-form strings that fit the platform integer range; it does not
-truncate decimal strings or accept scientific notation. Float coercion accepts integers and numeric
-strings. `isAssociative()` rejects non-empty lists, while `isObject()` accepts `stdClass` rather than
-arbitrary object instances.
+### Coercion Reference
+
+Coercion runs once, on the raw input, before the type check. A value it cannot convert is left
+unchanged and then fails the type check with `INVALID_TYPE`.
+
+| Validator         | Accepted without `coerce()`     | Additionally converted by `coerce()`                                                                                                                                            |
+| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `isString()`      | strings                         | any scalar, cast with `(string)`: `123` → `'123'`, `1.0` → `'1'`, `true` → `'1'`, `false` → `''`. `''` stays `''`                                                               |
+| `isInt()`         | integers                        | integer-form strings within the platform range: `'42'`, `'-7'`, `'+5'`, `'007'`. `''` → `null`                                                                                  |
+| `isFloat()`       | floats; integers within +/-2^53 | numeric strings as PHP's `is_numeric()` defines them: `'1.5'`, `'.5'`, `'1e3'`, `' 1.5 '`; integer-form strings only within +/-2^53. `''` → `null`                              |
+| `isBool()`        | booleans                        | scalars whose string form is, case-insensitively, `true`/`on`/`1` (→ `true`) or `false`/`off`/`0` (→ `false`); this covers the numbers `1`, `0`, `1.0`, `0.0`. `''` → `null`    |
+| `isArray()`       | lists                           | associative arrays (keys are dropped, values kept in order); any other scalar is wrapped into a one-item list: `'x'` → `['x']`, `0` → `[0]`, `false` → `[false]`. `''` → `null` |
+| `isAssociative()` | non-list arrays and `[]`        | `stdClass` → array of its public properties. `''` → `null`                                                                                                                      |
+| `isObject()`      | `stdClass`                      | associative arrays and `[]` → `stdClass`. `''` → `null`                                                                                                                         |
+| `isInstance()`    | instances of the class          | `''` → `null` only                                                                                                                                                              |
+| `anyOf()` etc.    | anything                        | nothing; `coerce()` on a combinator is a no-op                                                                                                                                  |
+
+Conversions that are deliberately **not** performed:
+
+- `isInt()->coerce()` rejects decimal strings (`'12.5'`), scientific notation (`'1e3'`), floats
+  (`5.0`), booleans, and strings padded with whitespace (`' 5'`). Trim first if your input may carry
+  whitespace; note that `isFloat()->coerce()` does accept surrounding whitespace.
+- `isBool()->coerce()` rejects `'yes'`/`'no'` and any number other than `1` or `0`.
+- `isAssociative()->coerce()` and `isObject()->coerce()` never convert a non-empty list, and
+  `isArray()->coerce()` never converts an object.
+- `isString()->coerce()` turns `false` into `''`, which is a valid string and passes `required()`.
+  Add `nullifyEmpty()` or `notEmpty()` if that matters.
+
+`isFloat()` accepts every PHP float, including `NAN` and `INF`, and the range rules treat them like
+any other float (`INF` passes `min(0)`). Infinity is reachable from external input: a numeric
+string that overflows, such as `'1e309'`, coerces to `INF`, and `json_decode('1e309')` yields `INF`
+before validation even starts. Whenever the result must be finite (for arithmetic, storage, or
+`json_encode()`, which fails on `INF`), add `->satisfies(fn($v) => is_finite($v))`.
 
 Validation is runtime typed. `validate()` returns `mixed` because `transform()` can intentionally
 produce any PHP type; static schema-output inference is not part of the v1.0 API contract.
 
 ### Form-Safe Empty String Handling
-
-**BREAKING CHANGE (v0.6.0)**: The library now prioritizes real-world form safety over PHP's default type casting behavior.
 
 #### The Problem with Traditional Coercion
 
@@ -446,7 +506,7 @@ $payload = $validator->validate(''); // Returns: null (not empty stdClass)
 
 This keeps `required()` and `default()` meaningful for every type: a required container rejects an unfilled field, and `->coerce()->default([])` expresses "empty field means empty list" explicitly when that is what you want.
 
-The one exception is `isString()`: `''` is a legitimate string value and stays unchanged under coercion. Use `nullifyEmpty()` when an empty string should count as absent. The same reasoning covers the logical combinators (`anyOf()`, `allOf()`, `not()`): they are type-agnostic — `''` is a legitimate value for them, and `coerce()` on the combinator itself is a no-op. Enable `coerce()` on the operand validators instead.
+The one exception is `isString()`: `''` is a legitimate string value and stays unchanged under coercion. Use `nullifyEmpty()` when an empty string should count as absent. The same reasoning covers the logical combinators (`anyOf()`, `allOf()`, `not()`): they are type-agnostic — `''` is a legitimate value for them, and `coerce()` on the combinator itself is a no-op. Enabling `coerce()` on an operand lets that operand accept the value, but the combinator still returns the original, unconverted input.
 
 #### Real-World Form Scenarios
 
@@ -471,22 +531,37 @@ $formData = [
 // Result: ['name' => 'John Doe', 'age' => null, 'salary' => null, 'active' => null]
 ```
 
-#### Migration Guide
+#### Explicit Zero Defaults
 
-If you need explicit zero defaults for empty fields, use `default()`:
+If an empty field should become zero, say so with `default()`:
 
 ```php
-// If you need zero defaults (rare cases)
 $quantity = Validator::isInt()
     ->coerce()
     ->default(0)  // Explicit zero default
     ->validate(''); // Returns: 0
-
-// Better: Use nullifyEmpty() for explicit null conversion
-$optional = Validator::isInt()
-    ->nullifyEmpty() // Explicit empty → null
-    ->validate(''); // Returns: null
 ```
+
+#### `coerce()` vs. `nullifyEmpty()`
+
+The two solve the same problem at different stages:
+
+- `coerce()` converts `''` to `null` **before the type check**, on every typed validator except
+  `isString()`. This is what makes numeric, boolean, and container fields form-safe.
+- `nullifyEmpty()` is a **pipeline step**, so it runs after the type check. It converts `''` and
+  `[]` to `null`, which makes it the tool for strings (and for empty lists).
+
+Because the type check comes first, `nullifyEmpty()` cannot rescue an empty string on a numeric
+validator:
+
+```php
+Validator::isInt()->nullifyEmpty()->validate('');          // INVALID_TYPE: '' is not an integer
+Validator::isInt()->coerce()->validate('');                // null
+Validator::isString()->nullifyEmpty()->validate('');       // null
+```
+
+Adding `nullifyEmpty()` after `coerce()` on a numeric or boolean validator is harmless but has no
+effect.
 
 ## Schema Validation Deep Dive
 
@@ -506,13 +581,14 @@ $schema = Validator::isAssociative([
 ]);
 ```
 
-Each level validates independently, and errors are collected hierarchically.
+Each level validates its own fields. Errors from every level are collected into one flat list, and
+each error carries the full path to the value that failed (for example `user.contacts.0.value`).
 
 ## Performance Considerations
 
 - **Lazy Evaluation**: Validators are only executed when `validate()` or `tryValidate()` is called
-- **Reusable Instances**: Validator instances are stateless and can be reused
-- **Efficient Chaining**: Method chaining doesn't create new instances unnecessarily
+- **Reusable Instances**: A configured validator keeps no state between runs, so one instance can validate any number of values
+- **Mutable Chaining**: Every fluent call modifies the validator it is called on and returns that same instance; no copies are made
 
 ```php
 // Create once, use many times
@@ -522,6 +598,22 @@ $email1 = $emailValidator->validate('user1@example.com');
 $email2 = $emailValidator->validate('user2@example.com');
 // Same validator instance, no recreation overhead
 ```
+
+Because chaining mutates, deriving a variant from a shared validator changes the original too. Use
+`clone()` to fork it first:
+
+```php
+// Mutates the original: $email and $required are the same instance, both now required
+$email = Validator::isString()->email();
+$required = $email->required();
+
+// Forks first: $email stays optional
+$email = Validator::isString()->email();
+$required = $email->clone()->required();
+```
+
+Schema validators and `items()` clone the validators you hand them, so placing one validator
+instance in several schemas is safe; later changes to the original do not reach the schemas.
 
 ## Next Steps
 

@@ -2,33 +2,37 @@
 
 ## Core Concepts
 
-- **Form-Safe Coercion:** `coerce()` treats an empty string `''` as `null` ("no value provided") on every typed validator except `String`, so `required()` and `default()` behave consistently for unfilled form fields. `''` stays `''` for `String` (use `nullifyEmpty()` to opt into null). Integer coercion accepts integer-form strings without truncating decimals; float coercion accepts integers and numeric strings. Container coercion preserves the list/associative-array/`stdClass` boundaries. The type-agnostic combinators (`anyOf`, `allOf`, `not`) do not coerce at all — `''` passes through unchanged; enable `coerce()` on their operand validators instead.
+- **Form-Safe Coercion:** `coerce()` treats an empty string `''` as `null` ("no value provided") on every typed validator except `String`, so `required()` and `default()` behave consistently for unfilled form fields. `''` stays `''` for `String` (use `nullifyEmpty()` to opt into null). Coercion runs once, before the type check; see the Coercion Matrix below for the exact conversions. The type-agnostic combinators (`anyOf`, `allOf`, `not`) do not coerce at all — `''` passes through unchanged. `coerce()` on an operand lets that operand pass, but the combinator still returns the original input.
+- **Mutable Fluent API:** every chained call mutates the validator and returns the same instance. `$base->required()` makes `$base` required too; use `$base->clone()->required()` to fork. Schema constructors, `items()`, and validator operands clone what they are given.
 - **Optional by Default:** All fields accept `null` unless `required()` is called.
 - **Fail-Fast Per Field:** Each validator chain stops at the first failing rule; schema validation still aggregates errors across fields.
 - **Null Handling:**
-  - **Validations** (`satisfies`, `min`, `email`): Skip `null` values.
+  - **Validations** (`satisfies`, `min`, `email`): Skip `null` values. Consequence: a rule on a field cannot express "required when sibling X is set"; attach that rule to the enclosing schema, whose pipeline receives the validated output.
   - **Transformations**:
     - `pipe(callable)`: Skips `null` values (type-preserving, expects specific type).
     - `transform(callable, bool $skipNull = true)`: Skips `null` by default (most type conversions don't need null). Set `$skipNull = false` to process null values.
 - **Pipeline Order:** Pipeline steps execute in the exact order defined. `default()` and `required()` are flags evaluated after the pipeline regardless of position: `default()` is the last-resort fallback for null, `required()` enforces presence after default has had its chance.
-- **Mutable Defaults:** `default()` stores the value as-is; scalars and flat arrays are copied by value in PHP, but objects (and arrays containing objects) share handles across runs. Use `defaultUsing()` when the default contains any mutable objects.
+- **Defaults:** `default()` stores the value as-is and returns it as-is: it is not coerced, validated, or piped (so `->default([])` on a schema validator yields `[]`, not the nested fields' defaults). Scalars and flat arrays are copied by value in PHP, but objects (and arrays containing objects) share handles across runs. Use `defaultUsing()` when the default contains any mutable objects.
 - **Transformation Types:**
-  - `pipe(callable)`: Intended for sanitization. Preserves type context and applies type-coercion to result.
-  - `transform(callable)`: Intended for type conversion. Updates type context; no coercion.
+  - `pipe(callable ...)`: Intended for same-type sanitization. Variadic, always skips null, and reindexes a sparse array result while the value is a list. The result is NOT type-checked or converted: `isInt()->pipe('strval')` returns a string, and a following built-in rule then fails with `INVALID_TYPE`. Whether `pipe()` enforces the type is an open pre-1.0 decision; do not rely on type changes passing through it.
+  - `transform(callable)`: Intended for type conversion. Returns exactly what the callable returns. Exceptions other than `ValidationException` thrown by the callable propagate out of `validate()`/`tryValidate()`.
+- **Rule Callables:** rules are invoked as `$rule($value, $key, $input)` and the result is cast to bool. PHP built-in functions reject the extra arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`; wrap them in a closure. `pipe()`/`transform()` pass one argument, so `pipe('trim')` works.
+- **Validator Operands:** a `FieldValidator` passed to `satisfies*()`, `contains()`, or the static combinators is a pass/fail check only. The outer value is unchanged (operand coercion/transforms/defaults never reach the output), and the operand's errors are discarded. `required()` on an operand does NOT make the outer value required (the outer rule skips null, so the operand never sees a missing value; call `required()` on the outer validator). It still applies to what the operand itself evaluates: `contains(isString()->required())` rejects a null item, and an operand whose own coercion/pipeline yields null (e.g. `isInt()->coerce()->required()` given `''`) fails.
 
 ## Core Patterns
 
 - **Namespace:** `Lemmon\Validator`
 - **Entry Point:** `Validator` static factory (e.g., `Validator::isString()`).
-- **Fluency:** Validators are mutable during configuration but used sequentially.
+- **Fluency:** Validators are mutable during configuration (see Mutable Fluent API) and hold no state between validation runs.
 - **Execution:**
   - `validate(mixed $value, string $key = '', mixed $input = null)` throws `ValidationException`.
-  - `tryValidate(mixed $value, string $key = '', mixed $input = null)` returns tuple `[bool $valid, mixed $data, array $errors]`, where `$errors` is a flat list of `ValidationError` objects (empty on success, so it can be iterated without a null-guard).
+  - `tryValidate(mixed $value, string $key = '', mixed $input = null)` returns tuple `[bool $valid, mixed $data, array $errors]`, where `$errors` is a flat list of `ValidationError` objects (empty on success, so it can be iterated without a null-guard). On failure `$data` is the input value (after coercion, if enabled), never a partially validated result.
+  - `$key` / `$input` are the context handed to rule callables. Schemas and `items()` supply them: `$key` is the field name or the list index as a string (`''` at the root); `$input` is the immediate parent container (`null` at the root) AFTER the parent's own coercion and `filterEmpty()` but BEFORE any member is validated. So siblings are raw (not coerced, transformed, validated, or defaulted), but the container may differ from what the caller passed: `isObject()->coerce()` hands fields a `stdClass` even for array input, `isAssociative()->coerce()` an array even for object input, and list items get the filtered/reindexed list with `$key` as the position in it. Item error paths use those same positions.
 - **Fail-Fast:** Each validator chain stops at the first failing rule; schema validators aggregate errors across fields.
-- **Error Structure:** Validation errors are a flat list of `ValidationError` value objects, each with `getPath()` (dotted, `''` at root), `getSegments()` (exact `int|string` segments), `getCode()` (stable code, see `ValidationCode`), `getMessage()`, and `getParams()`. Access via `ValidationException::getErrors(string|array|null $path = null)` or the `tryValidate` tuple. `getErrors()` (no arg) returns every error; a string path filters by the dotted view (`getErrors('')` returns only root-level errors; `getErrors('name')` won't catch `name_full`); a segment list performs exact subtree filtering for literal dots, empty keys, and integer indices. `ValidationError::__construct()` likewise accepts either a dotted string or an exact segment list. Match on codes, not message text. `satisfies()` accepts optional `(?string $code, array $params)`; params double as `{name}` message placeholders. `ValidationError` is `JsonSerializable` (`{path, code, message, params}`), so `json_encode($e->getErrors())` is API-ready; malformed UTF-8 param keys are normalized during serialization, and unencodable param values render as `"(complex value)"`.
+- **Error Structure:** Validation errors are a flat list of `ValidationError` value objects, each with `getPath()` (dotted, `''` at root), `getSegments()` (exact `int|string` segments), `getCode()` (stable code, see `ValidationCode`), `getMessage()`, and `getParams()`. Access via `ValidationException::getErrors(string|array|null $path = null)` or the `tryValidate` tuple. `getErrors()` (no arg) returns every error; a string path filters by the dotted view (`getErrors('')` returns only root-level errors; `getErrors('name')` won't catch `name_full`); a segment list performs exact subtree filtering for literal dots, empty keys, and integer indices. `ValidationError::__construct()` likewise accepts either a dotted string or an exact segment list. Match on codes, not message text. `satisfies()` accepts optional `(?string $code, array $params)`; params double as `{name}` message placeholders. `ValidationError` is `JsonSerializable` (`{path, code, message, params}`; the JSON carries the dotted path only, not the segments), so `json_encode($e->getErrors())` is API-ready; malformed UTF-8 param keys are normalized during serialization, and unencodable param values render as `"(complex value)"`.
 - **Null Handling:** Validators skip `null` values unless `required()` is called. `default()` fills in null as a last-resort fallback after the pipeline; `required()` enforces presence at the very end.
 - **Pipeline:** Supports both validation (`satisfies`) and transformation (`transform`, `pipe`). Flow: coerce -> type check -> pipeline -> default -> required.
-- **Coercion:** `coerce()` enables smart type conversion (e.g., "true" -> `true`). Non-coercible values pass through unchanged.
+- **Coercion:** `coerce()` enables type conversion (e.g., "true" -> `true`). Non-coercible values pass through unchanged and then fail the type check with `INVALID_TYPE`.
 - **Form Safety:** Empty strings `''` are treated as `null` for every typed validator except `String` if coerced; the type-agnostic combinators (`anyOf`, `allOf`, `not`) pass `''` through unchanged.
 - **Runtime Types:** Type factories are strict without coercion: integers, floats (with `isFloat()` widening integers to float, as PHP's `strict_types` mode does), lists, associative arrays (plus the ambiguous empty array), and `stdClass` objects remain distinct. The public execution result is intentionally `mixed` because `transform()` can produce any type; static output inference is not part of the v1.0 contract.
 
@@ -67,17 +71,17 @@ required(?string $message = null): static
 default(mixed $value): static
 defaultUsing(callable(): mixed $factory): static
 coerce(): static
-outputKey(string $key): static (schema fields only: output under different key, e.g. input service_id -> output service)
-nullifyEmpty(): static (transforms '' or [] to null)
+outputKey(string $key): static (schema fields only: output under different key, e.g. input service_id -> output service; duplicate output keys silently overwrite, later field wins)
+nullifyEmpty(): static (pipeline step: transforms '' or [] to null; runs after the type check, so it does not help '' on isInt/isFloat/isBool -- use coerce() there)
 clone(): static (deep copy with bound closures)
 
 // Custom Validation
-satisfies(callable|FieldValidator $rule, ?string $message = null): static
+satisfies(callable|FieldValidator $rule, ?string $message = null, ?string $code = null, array $params = []): static // callable gets ($value, $key, $input); code defaults to CUSTOM
 satisfiesAny(array<callable|FieldValidator> $rules, ?string $message = null): static
 satisfiesAll(array<callable|FieldValidator> $rules, ?string $message = null): static
 satisfiesNone(array<callable|FieldValidator> $rules, ?string $message = null): static
-const(mixed $value, ?string $message = null): static // Restrict to exactly one value (strict ===)
-enum(string $enumClass, ?string $message = null): static // BackedEnum: int|string backed values; UnitEnum: enum instance or string case name
+const(mixed $value, ?string $message = null): static // Restrict to exactly one value (strict ===, except int and float of equal numeric value match; in() compares the same way)
+enum(string $enumClass, ?string $message = null): static // BackedEnum: int|string backed values; UnitEnum: enum instance or string case name. Validates only; the value is not converted to the enum case
 
 // Transformation
 transform(callable $fn, bool $skipNull = true): static (can change type, skips null by default)
@@ -88,8 +92,8 @@ pipe(callable ...$fns): static (preserves type, skips null)
 
 ```php
 email(?string $message = null): static
-url(?string $message = null): static
-uuid(UuidVariant $variant = UuidVariant::Any, ?string $message = null): static
+url(?string $message = null): static // FILTER_VALIDATE_URL: requires a scheme, accepts any scheme (mailto:, javascript:)
+uuid(UuidVariant $variant = UuidVariant::Any, ?string $message = null): static // RFC 4122 variant; Any = versions 1-7 (nil UUID and v8 rejected)
 ip(IpVersion $version = IpVersion::Any, ?string $message = null): static
 hostname(?string $message = null): static
 domain(?string $message = null): static // Requires dot
@@ -100,7 +104,7 @@ regex(string $pattern, ?string $message = null): static // Alias for pattern()
 pattern(string $pattern, ?string $message = null): static
 datetime(string $format = 'Y-m-d\TH:i:s', ?string $message = null): static
 date(string $format = 'Y-m-d', ?string $message = null): static
-minLength(int $min, ?string $message = null): static
+minLength(int $min, ?string $message = null): static // lengths count characters (mb_strlen), not bytes
 maxLength(int $max, ?string $message = null): static
 length(int $exact, ?string $message = null): static
 between(int $min, int $max, ?string $message = null): static
@@ -147,8 +151,8 @@ _Indexed arrays / Lists_
 
 ```php
 items(FieldValidator $validator): static
-filterEmpty(): static (removes null/'', reindexes)
-notEmpty(?string $message = null): static
+filterEmpty(): static (removes null/'', reindexes; a setting, not a pipeline step: always applied before items(), wherever it is chained)
+notEmpty(?string $message = null): static // code NOT_EMPTY (minItems(1) reports ARRAY_TOO_FEW_ITEMS)
 minItems(int $min, ?string $message = null): static
 maxItems(int $max, ?string $message = null): static
 contains(mixed|FieldValidator $valueOrValidator, ?string $message = null): static
@@ -170,13 +174,13 @@ passthrough(): static // Copy undeclared keys/properties from input to output wi
 strict(?string $message = null): static // Reject undeclared keys/properties: each fails with UNRECOGNIZED_KEY at its own path (params: key; message supports {key}), aggregated with field errors; declared = schema input keys (outputKey fields are known by input name); this level only, nested schemas opt in separately; mutually exclusive with passthrough() (last call wins)
 ```
 
-By default, outputs only schema-defined keys (plus defaults). With `passthrough()`, any input key not in the schema is copied through unchanged (shallow); nested structures are not recursively validated. With `strict()`, any input key not in the schema is a validation error instead. `AssociativeValidator` accepts non-list arrays (and `[]`) and coerces only `stdClass`. `ObjectValidator` accepts `stdClass` and coerces only associative arrays (and `[]`).
+By default, outputs only schema-defined keys (plus defaults), so a schema-less `isAssociative()` / `isObject()` returns an empty container. With `passthrough()`, any input key not in the schema is copied through unchanged (shallow); nested structures are not recursively validated. With `strict()`, any input key not in the schema is a validation error instead. `AssociativeValidator` accepts non-list arrays (and `[]`) and coerces only `stdClass`. `ObjectValidator` accepts `stdClass` and coerces only associative arrays (and `[]`).
 
 ### BoolValidator
 
 ```php
 in(array $values, ?string $message = null): static
-// Coercion handles: 'true','on','1' -> true; 'false','off','0' -> false
+// Coercion handles scalars whose string form is (case-insensitive) 'true','on','1' -> true; 'false','off','0' -> false
 ```
 
 ### InstanceValidator (`Validator::isInstance()`)
@@ -188,6 +192,19 @@ in(array $values, ?string $message = null): static
 ```
 
 Identity check only -- for `stdClass` property validation against a schema, use `isObject()`.
+
+## Coercion Matrix
+
+Accepted without `coerce()` / additionally converted with `coerce()`:
+
+- `isString()`: strings / any scalar via `(string)` (`123` -> `'123'`, `1.0` -> `'1'`, `true` -> `'1'`, `false` -> `''`); `''` stays `''`.
+- `isInt()`: ints / integer-form strings in platform range (`'42'`, `'-7'`, `'+5'`, `'007'`); `''` -> null. Rejected: decimal strings, scientific notation, floats (`5.0`), bools, whitespace-padded strings (`' 5'`).
+- `isFloat()`: floats (incl. `NAN`/`INF`) and ints within +/-2^53 / `is_numeric()` strings (`'1.5'`, `'.5'`, `'1e3'`, `' 1.5 '`), integer-form strings only within +/-2^53; `''` -> null. `INF` is reachable from external input: `'1e309'` coerces to `INF` and `json_decode('1e309')` is `INF`; range rules let it through (`INF` passes `min(0)`). Add `satisfies(fn($v) => is_finite($v))` when a finite result is required.
+- `isBool()`: bools / scalars whose string form is `true|on|1` or `false|off|0`, case-insensitive (covers `1`, `0`, `1.0`, `0.0`); `''` -> null. Rejected: `'yes'`, `'no'`, `2`.
+- `isArray()`: lists / associative arrays (keys dropped via `array_values`), any other scalar wrapped (`'x'` -> `['x']`, `0` -> `[0]`, `false` -> `[false]`); `''` -> null. Objects are not converted.
+- `isAssociative()`: non-list arrays and `[]` / `stdClass` -> public properties; `''` -> null. Non-empty lists are never converted.
+- `isObject()`: `stdClass` / associative arrays and `[]` -> `stdClass`; `''` -> null. Non-empty lists are never converted.
+- `isInstance()`: instances / `''` -> null only.
 
 ## Enums
 

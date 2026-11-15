@@ -28,6 +28,9 @@ $email = $emailValidator->validate('test.email+tag@domain.co.uk');
 $customEmail = Validator::isString()->email('Please enter a valid email address');
 ```
 
+`email()` uses PHP's `FILTER_VALIDATE_EMAIL`. It checks the format only and rejects internationalized
+addresses (non-ASCII local parts or domains).
+
 ### URL Validation
 
 ```php
@@ -42,6 +45,20 @@ $url = $urlValidator->validate('ftp://files.example.com/file.txt');
 $customUrl = Validator::isString()->url('Please provide a valid URL');
 ```
 
+`url()` uses PHP's `FILTER_VALIDATE_URL`, which requires a scheme but accepts **any** scheme:
+`mailto:someone@example.com` and `javascript://...` are valid URLs to it. When the value will be
+rendered as a link or fetched, restrict the scheme yourself:
+
+```php
+$webUrl = Validator::isString()
+    ->url()
+    ->satisfies(
+        // Schemes are case-insensitive: HTTPS://example.com is a valid web URL
+        fn(string $url) => in_array(strtolower((string) parse_url($url, PHP_URL_SCHEME)), ['http', 'https'], true),
+        'URL must use http or https'
+    );
+```
+
 ### UUID Validation
 
 The `uuid()` method accepts an optional `UuidVariant` enum to specify which UUID version to validate. The enum flag comes first, message parameter last:
@@ -49,7 +66,7 @@ The `uuid()` method accepts an optional `UuidVariant` enum to specify which UUID
 ```php
 use Lemmon\Validator\UuidVariant;
 
-// Any UUID version (default - accepts versions 1-7)
+// Any UUID version (default - accepts RFC 4122 versions 1-7; the nil UUID and version 8 are rejected)
 $uuidValidator = Validator::isString()->uuid();
 $uuid = $uuidValidator->validate('550e8400-e29b-41d4-a716-446655440000'); // V4
 $uuid = $uuidValidator->validate('6ba7b810-9dad-11d1-80b4-00c04fd430c8'); // V1
@@ -231,6 +248,8 @@ $date = $dateValidator->validate('2023-01-01');
 
 ## Length Constraints
 
+Lengths are counted in characters (`mb_strlen()`), not bytes, so `'žluť'` has a length of 4.
+
 ### Minimum Length
 
 ```php
@@ -346,7 +365,7 @@ when the validator is built instead of producing a validation error for an input
 
 ### Empty String Nullification
 
-The `nullifyEmpty()` method converts empty strings to `null`, which is crucial for form safety and preventing unintended empty string storage:
+The `nullifyEmpty()` method converts empty strings to `null`. Strings are the one type where `coerce()` leaves `''` alone (it is a legitimate string), so this is how an unfilled text field becomes "no value":
 
 ```php
 // Basic nullification
@@ -472,6 +491,7 @@ $registrationSchema = Validator::isAssociative([
         ->pattern('/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/', 'Password must contain uppercase, lowercase, and number'),
 
     'website' => Validator::isString()
+        ->nullifyEmpty() // An unfilled form field arrives as '', which is not a URL
         ->url('Please enter a valid website URL') // Optional field
 ]);
 ```

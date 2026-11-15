@@ -18,8 +18,17 @@ class Validator
     public static function isObject(array $schema = []): ObjectValidator
     public static function isBool(): BoolValidator
     public static function isInstance(string $className): InstanceValidator
+
+    // Logical combinators
+    public static function anyOf(array $validators, ?string $message = null): FieldValidator
+    public static function allOf(array $validators, ?string $message = null): FieldValidator
+    public static function not(FieldValidator $validator, ?string $message = null): FieldValidator
 }
 ```
+
+Every fluent method **modifies the validator it is called on and returns that same instance**.
+Use [`clone()`](#cloning-validators-for-variations) before deriving a variant from a validator you
+intend to keep.
 
 ## Factory Methods
 
@@ -120,9 +129,11 @@ $emailsValidator = Validator::isArray()->items(
 Creates a validator for associative arrays (key-value pairs).
 
 ```php
-// Simple associative array
+// Without a schema, only the type is checked and the output is empty:
+// undeclared keys are dropped unless you opt into passthrough()
 $validator = Validator::isAssociative();
-$result = $validator->validate(['key' => 'value']);
+$result = $validator->validate(['key' => 'value']); // Returns: []
+$result = $validator->passthrough()->validate(['key' => 'value']); // Returns: ['key' => 'value']
 
 // With schema definition
 $userValidator = Validator::isAssociative([
@@ -162,7 +173,8 @@ $validator = Validator::isObject();
 
 $obj = new stdClass();
 $obj->name = 'John';
-$result = $validator->validate($obj); // Returns: stdClass object
+$result = $validator->validate($obj); // Returns: an empty stdClass (no schema, so no properties are kept)
+$result = $validator->passthrough()->validate($obj); // Returns: stdClass with name = 'John'
 
 // With schema definition
 $configValidator = Validator::isObject([
@@ -205,7 +217,7 @@ $result = $coercingValidator->validate('1'); // Returns: true (bool)
 $result = $coercingValidator->validate('false'); // Returns: false (bool)
 ```
 
-With `coerce()`, only **scalar** values are normalized to booleans from common string forms (`true` / `on` / `1`, etc.). Arrays, objects, and other non-scalars are not cast to string; they fail boolean type validation with `ValidationException`.
+With `coerce()`, a **scalar** value is converted when its string form is, case-insensitively, `true` / `on` / `1` (to `true`) or `false` / `off` / `0` (to `false`). That includes the numbers `1` and `0`. An empty string becomes `null`. Anything else (`'yes'`, `2`, arrays, objects) is left as-is and fails boolean type validation with `ValidationException`.
 
 **Returns:** `BoolValidator` instance with boolean-specific validation methods.
 
@@ -240,6 +252,122 @@ rule (`''` becomes `null`). Use `isObject()` instead when you need to validate t
 `stdClass` against a schema; `isInstance()` checks the type only.
 
 **Returns:** `InstanceValidator` instance.
+
+---
+
+### `anyOf(array $validators, ?string $message = null): FieldValidator`
+
+Creates a validator that passes if ANY of the provided validators pass. Perfect for mixed-type validation.
+
+```php
+// Mixed type validation - accepts string, int, or float
+$flexibleId = Validator::anyOf([
+    Validator::isInt()->positive(),
+    Validator::isString()->uuid(),
+    Validator::isString()->pattern('/^[A-Z]{3}-\d{4}$/')
+]);
+
+$result1 = $flexibleId->validate(123); // Valid (positive int)
+$result2 = $flexibleId->validate('550e8400-e29b-41d4-a716-446655440000'); // Valid (UUID)
+$result3 = $flexibleId->validate('ABC-1234'); // Valid (custom pattern)
+
+// Array of mixed types
+$mixedArray = Validator::isArray()->items(
+    Validator::anyOf([
+        Validator::isString(),
+        Validator::isInt(),
+        Validator::isFloat()
+    ])
+);
+```
+
+**Parameters:**
+
+- `$validators`: Array of `FieldValidator` instances, at least one must pass
+- `$message` (optional): Custom error message if all validators fail
+
+**Returns:** `FieldValidator` instance that accepts any type matching at least one validator.
+
+---
+
+### `allOf(array $validators, ?string $message = null): FieldValidator`
+
+Creates a validator that passes if ALL of the provided validators pass. Useful for combining multiple constraints.
+
+```php
+// String that must satisfy multiple conditions
+$strictString = Validator::allOf([
+    Validator::isString()->minLength(5),
+    Validator::isString()->maxLength(20),
+    Validator::isString()->pattern('/^[A-Za-z]+$/'),
+    Validator::isString()->satisfies(
+        fn($value) => !in_array(strtolower($value), ['admin', 'root']),
+        'Cannot be reserved word'
+    )
+]);
+
+$result = $strictString->validate('HelloWorld'); // Valid (passes all conditions)
+
+// Schema validation with combined constraints
+$userSchema = Validator::isAssociative([
+    'name' => Validator::allOf([
+        Validator::isString()->minLength(2),
+        Validator::isString()->maxLength(50)
+    ])->required() // required() belongs on the combinator: operands are not run for a null value
+]);
+```
+
+**Parameters:**
+
+- `$validators`: Array of `FieldValidator` instances that must all pass
+- `$message` (optional): Custom error message if any validator fails
+
+**Returns:** `FieldValidator` instance that requires all validators to pass.
+
+---
+
+### `not(FieldValidator $validator, ?string $message = null): FieldValidator`
+
+Creates a validator that passes if the provided validator does NOT pass. Perfect for exclusion logic.
+
+```php
+// String that is NOT an email
+$notEmail = Validator::not(
+    Validator::isString()->email(),
+    'Value must not be an email address'
+);
+
+$result1 = $notEmail->validate('hello world'); // Valid (not an email)
+$result2 = $notEmail->validate(123); // Valid (not an email)
+
+// User status that cannot be banned or suspended
+$validStatus = Validator::not(
+    Validator::isString()->in(['banned', 'suspended']),
+    'User cannot have banned or suspended status'
+);
+
+$result3 = $validStatus->validate('active'); // Valid
+$result4 = $validStatus->validate('pending'); // Valid
+```
+
+**Parameters:**
+
+- `$validator`: The `FieldValidator` instance that must fail
+- `$message` (optional): Custom error message if the validator passes
+
+**Returns:** `FieldValidator` instance that passes when the provided validator fails.
+
+Combinators are **pass/fail checks**. They return the input value unchanged: coercion,
+transformations, and defaults configured on the operand validators influence only whether an
+operand passes, never the output. On failure they report a single `ANY_OF`, `ALL_OF`, or `NONE_OF`
+error; the operands' own errors are not surfaced. `coerce()` on the combinator itself is a no-op.
+
+```php
+Validator::anyOf([
+    Validator::isInt()->coerce(),
+    Validator::isBool(),
+])->validate('5'); // Returns: '5' (the string; the int operand only decided that it passes)
+```
 
 ## Usage Patterns
 
@@ -402,7 +530,8 @@ class UserSchemas
         return Validator::isAssociative([
             'personal_info' => self::personalInfo()->required(),
             'account_info' => self::accountInfo()->required(),
-            'preferences' => self::preferences()->default([])
+            // A default is returned as given, not run through the nested schema
+            'preferences' => self::preferences()->default(['theme' => 'light', 'notifications' => true])
         ]);
     }
 
@@ -432,113 +561,6 @@ class UserSchemas
     }
 }
 ```
-
----
-
-### `anyOf(array $validators, ?string $message = null): FieldValidator`
-
-Creates a validator that passes if ANY of the provided validators pass. Perfect for mixed-type validation.
-
-```php
-// Mixed type validation - accepts string, int, or float
-$flexibleId = Validator::anyOf([
-    Validator::isInt()->positive(),
-    Validator::isString()->uuid(),
-    Validator::isString()->pattern('/^[A-Z]{3}-\d{4}$/')
-]);
-
-$result1 = $flexibleId->validate(123); // Valid (positive int)
-$result2 = $flexibleId->validate('550e8400-e29b-41d4-a716-446655440000'); // Valid (UUID)
-$result3 = $flexibleId->validate('ABC-1234'); // Valid (custom pattern)
-
-// Array of mixed types
-$mixedArray = Validator::isArray()->items(
-    Validator::anyOf([
-        Validator::isString(),
-        Validator::isInt(),
-        Validator::isFloat()
-    ])
-);
-```
-
-**Parameters:**
-
-- `$validators`: Array of `FieldValidator` instances, at least one must pass
-- `$message` (optional): Custom error message if all validators fail
-
-**Returns:** `FieldValidator` instance that accepts any type matching at least one validator.
-
----
-
-### `allOf(array $validators, ?string $message = null): FieldValidator`
-
-Creates a validator that passes if ALL of the provided validators pass. Useful for combining multiple constraints.
-
-```php
-// String that must satisfy multiple conditions
-$strictString = Validator::allOf([
-    Validator::isString()->minLength(5),
-    Validator::isString()->maxLength(20),
-    Validator::isString()->pattern('/^[A-Za-z]+$/'),
-    Validator::isString()->satisfies(
-        fn($value) => !in_array(strtolower($value), ['admin', 'root']),
-        'Cannot be reserved word'
-    )
-]);
-
-$result = $strictString->validate('HelloWorld'); // Valid (passes all conditions)
-
-// Schema validation with combined constraints
-$userSchema = Validator::isAssociative([
-    'name' => Validator::allOf([
-        Validator::isString()->required(),
-        Validator::isString()->minLength(2),
-        Validator::isString()->maxLength(50)
-    ])
-]);
-```
-
-**Parameters:**
-
-- `$validators`: Array of `FieldValidator` instances that must all pass
-- `$message` (optional): Custom error message if any validator fails
-
-**Returns:** `FieldValidator` instance that requires all validators to pass.
-
----
-
-### `not(FieldValidator $validator, ?string $message = null): FieldValidator`
-
-Creates a validator that passes if the provided validator does NOT pass. Perfect for exclusion logic.
-
-```php
-// String that is NOT an email
-$notEmail = Validator::not(
-    Validator::isString()->email(),
-    'Value must not be an email address'
-);
-
-$result1 = $notEmail->validate('hello world'); // Valid (not an email)
-$result2 = $notEmail->validate(123); // Valid (not an email)
-
-// User status that cannot be banned or suspended
-$validStatus = Validator::not(
-    Validator::isString()->in(['banned', 'suspended']),
-    'User cannot have banned or suspended status'
-);
-
-$result3 = $validStatus->validate('active'); // Valid
-$result4 = $validStatus->validate('pending'); // Valid
-```
-
-**Parameters:**
-
-- `$validator`: The `FieldValidator` instance that must fail
-- `$message` (optional): Custom error message if the validator passes
-
-**Returns:** `FieldValidator` instance that passes when the provided validator fails.
-
----
 
 ## Type-Specific Methods
 
@@ -588,8 +610,8 @@ $result = $validator->validate(['apple', '', 'banana', null, 'cherry']);
 
 // Combined with item validation
 $emailValidator = Validator::isArray()
-    ->filterEmpty()                    // Remove empty values first
-    ->items(Validator::isString()->email()); // Then validate remaining items
+    ->filterEmpty()                    // Empty values are removed...
+    ->items(Validator::isString()->email()); // ...before the remaining items are validated
 
 // Form data processing
 $tagsValidator = Validator::isArray()
@@ -604,11 +626,13 @@ $result = $tagsValidator->validate($formTags); // Result: ['php', 'javascript', 
 
 **Note:** Only removes empty strings (`''`) and `null` values. Other falsy values like `0`, `false`, or `'0'` are preserved.
 
+`filterEmpty()` and `items()` are settings, not pipeline steps: wherever they appear in the chain, filtering happens first, then item validation, and only then the pipeline (`minItems()`, `satisfies()`, `pipe()`, ...) in the order written.
+
 ---
 
 #### `notEmpty(?string $message = null): ArrayValidator`
 
-Ensures the array contains at least one item. This is a convenience alias for `minItems(1)` with a clearer default message.
+Ensures the array contains at least one item. It behaves like `minItems(1)` but reports the `NOT_EMPTY` code (rather than `ARRAY_TOO_FEW_ITEMS`) with a clearer default message.
 
 ```php
 $validator = Validator::isArray()->notEmpty();
@@ -673,19 +697,24 @@ All validators created by the factory methods inherit these universal methods fr
 
 ### `nullifyEmpty(): self`
 
-Converts empty strings to `null` for form-safe validation. This is crucial for preventing dangerous zero defaults in real-world applications.
+Converts an empty string (`''`) or an empty array (`[]`) to `null`. It is a pipeline step, so it runs in the order written and after the type check.
 
 ```php
-// Form-safe string validation
+// Empty string from a form becomes null
 $name = Validator::isString()
-    ->nullifyEmpty() // Empty strings become null
+    ->nullifyEmpty()
     ->validate(''); // Returns: null (not '')
 
-// Form-safe numeric validation
-$age = Validator::isInt()
-    ->coerce()
-    ->nullifyEmpty() // Empty strings become null (not dangerous 0)
-    ->validate(''); // Returns: null
+// Whitespace-only input: trim first
+$name = Validator::isString()
+    ->pipe('trim')
+    ->nullifyEmpty()
+    ->validate('   '); // Returns: null
+
+// Empty list becomes null
+$tags = Validator::isArray()
+    ->nullifyEmpty()
+    ->validate([]); // Returns: null
 
 // Combined with defaults
 $validator = Validator::isString()
@@ -693,11 +722,11 @@ $validator = Validator::isString()
     ->default('Not provided'); // Use default for null values
 ```
 
-**Why This Matters:**
+**When to use it:**
 
-- **Form Safety**: Prevents empty form fields from becoming dangerous defaults (0, false)
-- **Database Integrity**: NULL values are often more appropriate than empty strings
-- **Business Logic**: Distinguishes between "no value provided" (null) and "empty value provided" ('')
+- **Strings**: `isString()->coerce()` keeps `''` as a legitimate string, so `nullifyEmpty()` is how an empty text field becomes "no value"
+- **Lists**: turn `[]` into `null` so `required()` or `default()` can act on it
+- **Not needed for numbers and booleans**: `coerce()` already converts `''` to `null` on those validators, before the type check. Without `coerce()`, `''` fails their type check before `nullifyEmpty()` ever runs
 
 **Returns:** Same validator instance for method chaining.
 
@@ -705,7 +734,7 @@ $validator = Validator::isString()
 
 ### `required(?string $message = null): self`
 
-Marks the field as required, meaning it cannot be `null` or missing.
+Marks the field as required, meaning the final value cannot be `null` (a missing schema key counts as `null`). It is a flag, not a pipeline step: wherever it appears in the chain, it is checked last, after the pipeline and after `default()` has had its chance. An empty string or empty array is not `null` and satisfies `required()`; combine it with `nullifyEmpty()` or `notEmpty()` to reject those.
 
 **Parameters:**
 
@@ -733,14 +762,13 @@ $optionalString = Validator::isString(); // No required() call
 
 ### `coerce(): self`
 
-Enables automatic type coercion. When combined with `nullifyEmpty()`, provides form-safe coercion.
+Enables type coercion of the input, applied once before the type check. It is form-safe on its own: an empty string becomes `null` on every typed validator except `isString()`.
 
 ```php
 // Form-safe integer coercion
-$quantity = Validator::isInt()
-    ->coerce()
-    ->nullifyEmpty() // Empty strings → null (not 0)
-    ->validate(''); // Returns: null
+$quantity = Validator::isInt()->coerce();
+$quantity->validate('5'); // Returns: 5
+$quantity->validate('');  // Returns: null (not 0)
 
 // String coercion
 $stringValidator = Validator::isString()->coerce();
@@ -751,14 +779,16 @@ $strictString = Validator::isString(); // No coerce() call
 ```
 
 Integer coercion does not truncate decimal strings. Integers widen to float without `coerce()`; float
-coercion is only required for numeric string input. Container coercion preserves the documented
-boundaries between lists, associative arrays, and `stdClass`.
+coercion is only required for numeric string input. `isAssociative()` and `isObject()` convert only
+between each other's shapes, while `isArray()->coerce()` also wraps a scalar into a one-item list and
+drops the keys of an associative array. The full table is in
+[Core Concepts - Coercion Reference](../getting-started/core-concepts.md#coercion-reference).
 
 ---
 
 ### `default(mixed $value): self`
 
-Sets a default value when validation passes but the value is null.
+Sets a default value used when the value is `null` after the pipeline has run. Like `required()`, it is a flag: its position in the chain does not matter. The default is returned exactly as given. It is not coerced, validated, or passed through the pipeline, so on a schema validator `->default([])` yields `[]`, not an array filled with the nested fields' defaults.
 
 Scalars and flat arrays (no nested objects) are safe because PHP copies them by value. Object defaults and arrays containing objects are returned as-is, sharing the same object handles across runs; use `defaultUsing()` when the default contains any mutable objects.
 
@@ -805,6 +835,8 @@ $result = $schema->validate(['service_id' => '550e8400-e29b-41d4-a716-4466554400
 
 - `$key`: The key to use in the output structure
 
+If two fields of one schema resolve to the same output key, the one declared later silently overwrites the earlier one. Keep output keys unique.
+
 **Returns:** Same validator instance for method chaining.
 
 **See Also:** [Object & Schema Validation Guide](../guides/object-validation.md#output-key-remapping)
@@ -833,7 +865,7 @@ $validator->validate('active');   // Valid
 $priority = Validator::isInt()->coerce()->enum(PriorityEnum::class);
 $priority->validate('2'); // Valid (coerced to 2)
 
-// UnitEnum (case name as string, or pass an enum instance from a mixed-typed validator)
+// UnitEnum (matched by case name)
 enum ColorEnum { case Red; case Green; case Blue; }
 
 $color = Validator::isString()->enum(ColorEnum::class);
@@ -841,7 +873,7 @@ $color->validate('Red'); // Valid
 // $color->validate(ColorEnum::Blue); // invalid: isString() runs before enum()
 ```
 
-For an enum **case instance**, chain `enum()` on a validator whose type step accepts objects (for example a custom `FieldValidator` with a permissive `validateType`, or logical combinators that accept mixed input).
+`enum()` validates the value but does not convert it: `'active'` stays the string `'active'`. To get the enum case, add `->transform(fn($v) => StatusEnum::from($v))`. When the input is already an enum **case instance**, use `Validator::isInstance(ColorEnum::class)` instead.
 
 **Parameters:**
 
@@ -858,7 +890,7 @@ For an enum **case instance**, chain `enum()` on a validator whose type step acc
 
 **Available on:** All validators (`FieldValidator` base)
 
-Restricts the value to exactly one allowed constant using strict comparison (`===`). For a single allowed value, prefer `const()` over `in([x])` for clearer intent.
+Restricts the value to exactly one allowed constant using strict comparison (`===`), with one exception: an integer and a float of the same numeric value are equal, so `isFloat()->const(1)` accepts `1.0`. For a single allowed value, prefer `const()` over `in([x])` for clearer intent.
 
 ```php
 // Single-value validation
@@ -887,7 +919,7 @@ $draft = Validator::isString()->const('draft', 'Status must be draft');
 
 **Available on:** `StringValidator`, `IntValidator`, `FloatValidator`, `BoolValidator` only
 
-Restricts the value to one of the specified allowed values. This method is implemented as a transformation and respects the fluent API execution order.
+Restricts the value to one of the specified allowed values. It is a pipeline step and runs in the order written.
 
 ```php
 // String with allowed values
@@ -909,10 +941,10 @@ $validator = Validator::isString()
 
 **Parameters:**
 
-- `$values`: Array of allowed values (compared using strict equality)
+- `$values`: Array of allowed values (compared using strict equality, except that an integer and a float of the same numeric value are equal)
 - `$message` (optional): Custom error message for invalid values
 
-**Note:** This method is not available on `ArrayValidator` or `ObjectValidator` as it doesn't make semantic sense for complex types.
+**Note:** This method is not available on the array, schema, or instance validators, as it doesn't make semantic sense for complex types.
 
 ---
 
@@ -974,9 +1006,9 @@ $safeUsername = Validator::isString()
 
 ---
 
-### `satisfies(callable|FieldValidator $validation, ?string $message = null): self`
+### `satisfies(callable|FieldValidator $validation, ?string $message = null, ?string $code = null, array $params = []): self`
 
-Enhanced custom validation accepting both callables and `FieldValidator` instances.
+Custom validation accepting both callables and `FieldValidator` instances. A callable receives `($value, $key, $input)` and is skipped when the value is `null`. `$code` sets the structured error code (default `CUSTOM`), and `$params` are recorded on the error and fill `{name}` placeholders in the message. A `FieldValidator` operand is a pass/fail check: the value is not changed by it and its own errors are not surfaced.
 
 ```php
 // Using callable

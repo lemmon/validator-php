@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Documentation
+
+- Corrected documentation that described behavior the library does not have. No code changed; the
+  docs now state what the code does:
+  - `pipe()` is described as same-type sanitization by convention; its result is not type-checked
+  - `nullifyEmpty()` is a pipeline step that runs after the type check, so it cannot rescue `''` on
+    numeric or boolean validators; `coerce()` alone is what makes those form-safe
+  - rules are skipped for `null`, so "required when" rules belong on the enclosing schema; the
+    examples that put them on the field (where they never ran) are rewritten
+  - `$input` in rule callables is the immediate parent container (after its own coercion and
+    `filterEmpty()`) with raw sibling values, not the validated root payload
+  - a schema-less `isAssociative()` / `isObject()` returns an empty container unless
+    `passthrough()` is used
+  - validators used as operands (`satisfies()`, combinators, `contains()`) are pass/fail checks
+    and never change the output; `required()` on an operand does not make the outer value required
+  - `default()` values are returned as given and are not run through a nested schema
+  - built-in function names cannot be used directly as `satisfies()` rules (`ArgumentCountError`)
+- Added a coercion reference table (accepted input and conversions per validator), the complete
+  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme, `isFloat()`
+  accepting `NAN`/`INF` (with `INF` reachable from overflowing numeric strings and JSON), item
+  error paths after `filterEmpty()`, and duplicate `outputKey()` targets
+- Replaced the subclassing guide with a factory-function pattern plus a narrowly scoped subclass
+  example that uses the public API only; removed the non-functional async example
+- Rewrote `ROADMAP.md` as a phased path to v1.0 with explicit exit criteria
+
 ## [0.19.0] - 2026-11-15
 
 ### Removed

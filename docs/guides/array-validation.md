@@ -6,9 +6,12 @@ This guide covers array validation using the `ArrayValidator` class, which handl
 
 - [Basic Array Validation](#basic-array-validation)
 - [Item Validation](#item-validation)
+- [Array Filtering](#array-filtering)
 - [Type Coercion](#type-coercion)
+- [Array Length Constraints](#array-length-constraints)
 - [Common Patterns](#common-patterns)
 - [Error Handling](#error-handling)
+- [Cross-Item Validation](#cross-item-validation)
 
 ## Basic Array Validation
 
@@ -56,6 +59,8 @@ $validator = Validator::isArray();
 // This will throw ValidationException
 $validator->validate(['key' => 'value']);
 ```
+
+The exception is `coerce()`, which converts an associative array to a list by dropping its keys; see [Type Coercion](#type-coercion).
 
 For associative arrays, use `Validator::isAssociative()` instead. See the [Object & Schema Validation](object-validation.md#associative-array-validation) guide for complete documentation on associative array validation.
 
@@ -150,6 +155,10 @@ $result = $emailValidator->validate($emails);
 // Result: ['john@example.com', 'jane@example.com'] (filtered)
 ```
 
+`filterEmpty()` and `items()` are settings rather than pipeline steps, so their position in the chain does not matter: empty values are always removed first, then the remaining items are validated, and only then do the pipeline steps (`minItems()`, `contains()`, `satisfies()`, `pipe()`, ...) run in the order written.
+
+Because filtering reindexes the list before items are validated, item error paths and the `$key` / `$input` handed to item rules refer to positions in the **filtered** list. Validating `['', 'bad']` against `filterEmpty()->items(Validator::isString()->email())` reports the error at path `0`, although `'bad'` was at index 1 of the submitted array. The same holds for `coerce()` on an associative input: its keys are dropped first, so errors are reported by position, not by the original key. Avoid `filterEmpty()` where errors must be mapped back to individual form inputs.
+
 ### Real-World Use Cases
 
 ```php
@@ -189,7 +198,7 @@ $result = $validator->validate('single');
 $result = $validator->validate(123);
 // Result: [123]
 
-// Boolean to single-item array
+// Boolean to single-item array (false and 0 are wrapped too, not treated as empty)
 $result = $validator->validate(true);
 // Result: [true]
 
@@ -210,6 +219,8 @@ $result = $validator->validate(['key1' => 'value1', 'key2' => 'value2']);
 $result = $validator->validate(['a' => 1, 'b' => 2, 'c' => 3]);
 // Result: [1, 2, 3]
 ```
+
+The keys are discarded without an error. This suits form input such as `tags[3]=a&tags[7]=b`; if a keyed array reaching a list field indicates a mistake in your data, leave `coerce()` off the array validator and enable it on the item validator only. Objects are never converted.
 
 ### Coercion with Null Handling
 
@@ -234,7 +245,8 @@ $validator->validate(null); // Throws ValidationException
 
 ### Non-Empty Arrays
 
-Use `notEmpty()` as a clearer alternative to `minItems(1)` when you just need at least one item.
+Use `notEmpty()` as a clearer alternative to `minItems(1)` when you just need at least one item. It
+reports the `NOT_EMPTY` error code, where `minItems(1)` reports `ARRAY_TOO_FEW_ITEMS`.
 By default it skips `null`; add `required()` if `null` should fail.
 
 ```php
@@ -346,9 +358,14 @@ $validator = Validator::isArray()->nullifyEmpty();
 $result = $validator->validate([]); // null
 $result = $validator->validate([1, 2]); // [1, 2]
 
-// Default for empty arrays
+// default() applies to null only; an empty array is a value and is kept
 $validator = Validator::isArray()->default(['fallback']);
 $result = $validator->validate(null); // ['fallback']
+$result = $validator->validate([]); // []
+
+// Default for empty arrays: nullify first
+$validator = Validator::isArray()->nullifyEmpty()->default(['fallback']);
+$result = $validator->validate([]); // ['fallback']
 ```
 
 ### Mixed Type Arrays
@@ -506,8 +523,46 @@ Custom message:
 ### Custom Cross-Item Validation with satisfies()
 
 For validations beyond uniqueness (ordering, dependencies, custom logic), use `satisfies()` on the
-array validator. Throw a `ValidationException` of `ValidationError` objects with exact segment paths
-such as `[$index, $field]` to get field-level paths.
+array validator. It runs after item validation and receives the validated items. Return `false` for
+a single error at the array's path, or throw a `ValidationException` of `ValidationError` objects
+with exact segment paths such as `[$index, $field]` to get field-level paths:
+
+```php
+use Lemmon\Validator\ValidationCode;
+use Lemmon\Validator\ValidationError;
+use Lemmon\Validator\ValidationException;
+
+$steps = Validator::isArray()
+    ->items(
+        Validator::isAssociative([
+            'position' => Validator::isInt()->required(),
+        ])->required() // Items are optional by default; without this a null item reaches the rule
+    )
+    ->satisfies(function (array $items): bool {
+        $errors = [];
+
+        foreach ($items as $index => $item) {
+            if ($index > 0 && $item['position'] <= $items[$index - 1]['position']) {
+                $errors[] = new ValidationError(
+                    [$index, 'position'],
+                    ValidationCode::CUSTOM,
+                    'Position must be greater than the previous step',
+                );
+            }
+        }
+
+        if ($errors !== []) {
+            throw new ValidationException($errors);
+        }
+
+        return true;
+    });
+
+// [['position' => 1], ['position' => 3], ['position' => 2]] fails at path '2.position'
+```
+
+The paths are relative to the array the rule is attached to; enclosing schemas prepend their own
+segments.
 
 ### Simple Uniqueness Check (Array-Level Error)
 
@@ -545,33 +600,38 @@ $fileValidator = Validator::isArray()->items(
 ### Tag System Validation
 
 ```php
-// Array of unique tags
-$tagValidator = Validator::isArray()->items(
-    Validator::isString()
-        ->pattern('/^[a-zA-Z0-9-_]+$/', 'Tags can only contain letters, numbers, hyphens, and underscores')
-        ->minLength(2)
-        ->maxLength(50)
-);
+// Array of tags, duplicates removed
+$tagValidator = Validator::isArray()
+    ->items(
+        Validator::isString()
+            ->pattern('/^[a-zA-Z0-9-_]+$/', 'Tags can only contain letters, numbers, hyphens, and underscores')
+            ->minLength(2)
+            ->maxLength(50)
+    )
+    ->pipe('array_unique'); // pipe() reindexes the list afterwards
 
-$result = $tagValidator->validate(['php', 'validation', 'array-handling']);
+$result = $tagValidator->validate(['php', 'validation', 'php', 'array-handling']);
+// Result: ['php', 'validation', 'array-handling']
 ```
 
-### Configuration Array Validation
+### Mixed Value Lists
 
 ```php
-// Validate configuration arrays
-$configValidator = Validator::isArray()->items(
+// A list whose items may be scalars or nested lists
+$argumentsValidator = Validator::isArray()->items(
     Validator::anyOf([
         Validator::isString(),
         Validator::isInt(),
         Validator::isBool(),
-        Validator::isArray() // Allow nested arrays
+        Validator::isArray() // Allow nested lists
     ])
 );
 
-$config = ['debug' => true, 'timeout' => 30, 'hosts' => ['localhost', '127.0.0.1']];
-$result = $configValidator->validate($config);
+$result = $argumentsValidator->validate([true, 30, ['localhost', '127.0.0.1']]);
 ```
+
+A keyed configuration map such as `['debug' => true, 'timeout' => 30]` is not a list; validate it
+with [`Validator::isAssociative()`](object-validation.md#associative-array-validation).
 
 ## Next Steps
 

@@ -117,11 +117,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <?php endif; ?>
 ```
 
-## Form-Safe Validation with nullifyEmpty()
+## Form-Safe Empty Fields
 
 ### The Problem with Empty Form Fields
 
-HTML forms often submit empty strings for unfilled fields. In plain PHP casting (or legacy behavior), empty strings can become dangerous defaults:
+HTML forms submit an empty string for every unfilled field. With plain PHP casts, those empty strings turn into dangerous defaults:
 
 ```php
 // ❌ DANGEROUS: Plain PHP casting
@@ -136,35 +136,40 @@ $price = (float) $formData['price']; // 0.0 (dangerous!)
 $discount = (float) ($formData['discount'] ?? 5.0); // 0.0, not 5.0!
 ```
 
-### The Solution: Form-Safe Validation
+### The Solution: Empty Means "No Value"
 
-Use `nullifyEmpty()` to convert empty strings to `null`, then handle them appropriately:
+Two tools turn an empty field into `null`, and which one you need depends on the type:
+
+- **Numbers, booleans, lists, schemas:** `coerce()` converts `''` to `null` before the type check. Nothing else is needed.
+- **Strings:** `''` is a valid string, so `coerce()` leaves it alone. Add `nullifyEmpty()` (usually after `pipe('trim')`).
+
+Once the value is `null`, `required()` rejects it and `default()` replaces it. Validation rules such as `min()` or `positive()` are skipped for `null`, so an optional field stays optional.
 
 ```php
-// SAFE: With nullifyEmpty()
 $safeOrderValidator = Validator::isAssociative([
     'quantity' => Validator::isInt()
-        ->coerce()
-        ->nullifyEmpty() // Empty strings → null
-        ->required('Quantity is required')
-        ->min(1, 'Quantity must be at least 1'), // Validation fails for null (safe!)
+        ->coerce() // '' → null
+        ->required('Quantity is required') // Fails for null (safe!)
+        ->min(1, 'Quantity must be at least 1'),
 
     'price' => Validator::isFloat()
-        ->coerce()
-        ->nullifyEmpty() // Empty strings → null
-        ->required('Price is required')
-        ->positive('Price must be positive'), // Validation fails for null (safe!)
+        ->coerce() // '' → null
+        ->required('Price is required') // Fails for null (safe!)
+        ->positive('Price must be positive'),
 
     'discount' => Validator::isFloat()
-        ->coerce()
-        ->nullifyEmpty() // Empty strings → null
+        ->coerce() // '' → null
         ->min(0.0)
         ->default(5.0), // Use default for null values (explicit!)
+
+    'note' => Validator::isString()
+        ->pipe('trim')
+        ->nullifyEmpty(), // Strings need nullifyEmpty(): '' → null
 ]);
 
-$result = $safeOrderValidator->validate($formData);
-// quantity and price validation will fail (safe!)
-// discount will use the 5.0 default (explicit choice)
+[$valid, $data, $errors] = $safeOrderValidator->tryValidate($formData);
+// quantity and price are reported as required (safe!)
+// discount would use the 5.0 default (explicit choice)
 ```
 
 ### Real-World Form Example
@@ -189,29 +194,26 @@ class ProductFormValidator
 
             // Optional fields with form-safe handling
             'description' => Validator::isString()
-                ->nullifyEmpty() // Empty → null
+                ->nullifyEmpty() // Strings: '' → null needs nullifyEmpty()
                 ->maxLength(1000, 'Description too long')
                 ->default('No description provided'), // Explicit default
 
             'price' => Validator::isFloat()
-                ->coerce()
-                ->nullifyEmpty() // Empty → null (prevents $0.00 prices!)
+                ->coerce() // Empty → null (prevents $0.00 prices!)
+                ->required('Price is required') // Without this, an empty price would pass as null
                 ->positive('Price must be greater than 0'),
 
             'weight' => Validator::isFloat()
-                ->coerce()
-                ->nullifyEmpty() // Empty → null
+                ->coerce() // Empty → null; optional
                 ->positive('Weight must be positive'),
 
             'stock_quantity' => Validator::isInt()
-                ->coerce()
-                ->nullifyEmpty() // Empty → null
+                ->coerce() // Empty → null
                 ->min(0, 'Stock cannot be negative')
                 ->default(0), // Explicit zero default for stock
 
             'discount_percentage' => Validator::isFloat()
-                ->coerce()
-                ->nullifyEmpty() // Empty → null
+                ->coerce() // Empty → null
                 ->min(0.0, 'Discount cannot be negative')
                 ->max(100.0, 'Discount cannot exceed 100%')
                 ->default(0.0), // No discount by default
@@ -245,7 +247,8 @@ $validator = new ProductFormValidator();
 $result = $validator->validate($formData);
 
 if (!$result['valid']) {
-    // Price validation will fail because empty string → null → fails positive()
+    // Price fails: empty string → null → rejected by required()
+    // (positive() alone would not catch it: rules are skipped for null)
     // This prevents creating products with $0.00 price (safe!)
     echo "Validation errors: " . json_encode($result['errors']);
 }
@@ -255,7 +258,7 @@ if (!$result['valid']) {
 ### Key Benefits
 
 1. **Prevents Dangerous Defaults**: Empty form fields don't become `0`, `0.0`, or `false`
-2. **Explicit Control**: You choose what happens with empty fields via `default()`
+2. **Explicit Control**: You choose what happens with empty fields via `required()` and `default()`
 3. **Database Consistency**: `NULL` values are often more appropriate than empty strings
 4. **Business Logic Safety**: Distinguishes between "no value" and "zero value"
 
@@ -295,6 +298,7 @@ class UserRegistrationValidator
                 ),
 
             'phone' => Validator::isString()
+                ->nullifyEmpty() // Optional: an unfilled field arrives as ''
                 ->pattern('/^\+?[1-9]\d{1,14}$/', 'Please enter a valid phone number'),
 
             // Account Information
@@ -476,6 +480,9 @@ class RegistrationController
 
 ```php
 <?php
+use Lemmon\Validator\ValidationCode;
+use Lemmon\Validator\ValidationError;
+use Lemmon\Validator\ValidationException;
 use Lemmon\Validator\Validator;
 
 class ProductFormValidator
@@ -519,16 +526,7 @@ class ProductFormValidator
             'compare_price' => Validator::isFloat()
                 ->coerce()
                 ->positive('Compare price must be positive')
-                ->multipleOf(0.01, 'Compare price must be in cents')
-                ->satisfies(
-                    function ($comparePrice, $key, $input) {
-                        if (isset($input['price']) && $comparePrice) {
-                            return $comparePrice > $input['price'];
-                        }
-                        return true;
-                    },
-                    'Compare price must be higher than the regular price'
-                ),
+                ->multipleOf(0.01, 'Compare price must be in cents'),
 
             'cost_price' => Validator::isFloat()
                 ->coerce()
@@ -548,26 +546,16 @@ class ProductFormValidator
 
             'inventory_quantity' => Validator::isInt()
                 ->coerce()
-                ->min(0, 'Inventory quantity cannot be negative')
-                ->satisfies(
-                    function ($quantity, $key, $input) {
-                        $trackInventory = $input['track_inventory'] ?? true;
-                        return !$trackInventory || $quantity !== null;
-                    },
-                    'Inventory quantity is required when tracking inventory'
-                ),
+                ->min(0, 'Inventory quantity cannot be negative'),
 
             'allow_backorder' => Validator::isBool()->coerce()->default(false),
 
             // Categories and Tags
             'category_ids' => Validator::isArray()->items(
-                Validator::isInt()->positive()
+                Validator::isInt()->coerce()->positive() // Form values arrive as strings
             )
             ->required('At least one category is required')
-            ->satisfies(
-                fn($categories) => count($categories) > 0,
-                'At least one category must be selected'
-            )
+            ->notEmpty('At least one category must be selected')
             ->satisfies(
                 fn($categories) => $this->validateCategoryIds($categories),
                 'One or more selected categories do not exist'
@@ -593,16 +581,8 @@ class ProductFormValidator
                 ->default('draft'),
 
             'published_at' => Validator::isString()
-                ->datetime('Y-m-d\TH:i:s', 'Please enter a valid date and time')
-                ->satisfies(
-                    function ($datetime, $key, $input) {
-                        if ($input['status'] === 'active' && !$datetime) {
-                            return false;
-                        }
-                        return true;
-                    },
-                    'Published date is required for active products'
-                ),
+                ->nullifyEmpty()
+                ->datetime('Y-m-d\TH:i:s', 'Please enter a valid date and time'),
 
             // Shipping
             'weight' => Validator::isFloat()
@@ -624,17 +604,60 @@ class ProductFormValidator
                 Validator::isAssociative([
                     'name' => Validator::isString()->required(),
                     'url' => Validator::isString()->url()->required(),
-                    'size' => Validator::isInt()->positive()
+                    'size' => Validator::isInt()->coerce()->positive()
                 ])
             )
-            ->satisfies(
-                function ($files, $key, $input) {
-                    $isDigital = $input['is_digital'] ?? false;
-                    return !$isDigital || count($files) > 0;
-                },
-                'Digital products must have at least one download file'
-            )
-        ]);
+        ])->satisfies(fn(array $product) => $this->checkDependentFields($product));
+    }
+
+    /**
+     * Rules that depend on more than one field.
+     *
+     * A rule attached to a single field is skipped while that field is null, and the sibling
+     * values it can see are still raw input. A rule on the schema runs once every field is
+     * valid and receives the validated product: coerced, with defaults applied.
+     */
+    private function checkDependentFields(array $product): bool
+    {
+        $errors = [];
+
+        if (isset($product['compare_price']) && $product['compare_price'] <= $product['price']) {
+            $errors[] = new ValidationError(
+                ['compare_price'],
+                ValidationCode::CUSTOM,
+                'Compare price must be higher than the regular price',
+            );
+        }
+
+        if ($product['track_inventory'] && !isset($product['inventory_quantity'])) {
+            $errors[] = new ValidationError(
+                ['inventory_quantity'],
+                ValidationCode::REQUIRED,
+                'Inventory quantity is required when tracking inventory',
+            );
+        }
+
+        if ($product['status'] === 'active' && !isset($product['published_at'])) {
+            $errors[] = new ValidationError(
+                ['published_at'],
+                ValidationCode::REQUIRED,
+                'Published date is required for active products',
+            );
+        }
+
+        if ($product['is_digital'] && empty($product['download_files'])) {
+            $errors[] = new ValidationError(
+                ['download_files'],
+                ValidationCode::REQUIRED,
+                'Digital products must have at least one download file',
+            );
+        }
+
+        if ($errors !== []) {
+            throw new ValidationException($errors);
+        }
+
+        return true;
     }
 
     private function isSlugUnique(string $slug, ?int $excludeId = null): bool
@@ -661,6 +684,8 @@ class ProductFormValidator
 
 ```php
 <?php
+use Lemmon\Validator\ValidationCode;
+use Lemmon\Validator\ValidationError;
 use Lemmon\Validator\Validator;
 
 class MultiStepRegistrationValidator
@@ -809,7 +834,11 @@ class MultiStepController
                 );
                 return $this->validator->validateFinalStep($allData);
             default:
-                return ['valid' => false, 'errors' => ['Invalid step']];
+                return [
+                    'valid' => false,
+                    'data' => null,
+                    'errors' => [new ValidationError('', ValidationCode::CUSTOM, 'Invalid step')],
+                ];
         }
     }
 }
@@ -817,22 +846,25 @@ class MultiStepController
 
 ## Best Practices for Form Validation
 
-### 1. Sanitize Input Before Validation
+### 1. Sanitize Inside the Pipeline
+
+Keep cleanup next to the rule it serves instead of pre-processing the whole request. The validated output then carries the cleaned values, and each field states its own handling of whitespace and empty input:
 
 ```php
-function sanitizeInput(array $data): array
-{
-    return array_map(function ($value) {
-        if (is_string($value)) {
-            return trim($value);
-        }
-        return $value;
-    }, $data);
-}
+$validator = Validator::isAssociative([
+    'name' => Validator::isString()
+        ->pipe('trim')      // Clean first
+        ->nullifyEmpty()    // Whitespace-only counts as "not provided"
+        ->required('Name is required'),
 
-// Usage
-$cleanData = sanitizeInput($_POST);
-$result = $validator->validate($cleanData);
+    'email' => Validator::isString()
+        ->pipe('trim', 'strtolower')
+        ->nullifyEmpty()
+        ->email('Please enter a valid email address')
+        ->required('Email is required'),
+]);
+
+[$valid, $data, $errors] = $validator->tryValidate($_POST);
 ```
 
 ### 2. Provide User-Friendly Error Messages

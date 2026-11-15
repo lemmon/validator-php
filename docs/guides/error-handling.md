@@ -65,6 +65,11 @@ try {
 }
 ```
 
+The exception message is meant for logs and debugging, and its exact format is not a stable
+contract; build user-facing output from `getErrors()`. Params can contain submitted values (for
+example the duplicate value reported by `uniqueField()`), so treat the message as you would the
+input itself when logging.
+
 ## Structured Errors
 
 `getErrors()` returns a flat list of `ValidationError` value objects. Each one carries:
@@ -104,7 +109,8 @@ foreach ($e->getErrors() as $error) {
 ```
 
 `ValidationError` implements `JsonSerializable`, so it serializes directly to
-`{ "path": ..., "code": ..., "message": ..., "params": ... }` for API responses.
+`{ "path": ..., "code": ..., "message": ..., "params": ... }` for API responses. The JSON form
+carries the dotted `path` only; the exact segments are available in PHP through `getSegments()`.
 
 ### Custom codes and message placeholders
 
@@ -129,14 +135,31 @@ constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or messag
 
 ### Core
 
-| Code           | Emitted by                                                                                                                                                                                          | Params                                                                                                                                                                                                                                        |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `REQUIRED`     | `required()` when the value is null                                                                                                                                                                 | —                                                                                                                                                                                                                                             |
-| `INVALID_TYPE` | a validator's own type check; also a rule with a native parameter type (a built-in constraint, or a typed `satisfies()` callable) when a preceding `transform()` hands it a value of the wrong type | `expected` (e.g. `'string'`, `'int'`, `'indexed_array'`, `'stdClass'`, or a class name from `isInstance()`) for a validator's type check; `actual` (the value's runtime type, e.g. `'string'`, `'int'`, `'array'`) for the rule-mismatch case |
-| `IN`           | `in()`                                                                                                                                                                                              | `allowed` (array)                                                                                                                                                                                                                             |
-| `CONST`        | `const()`                                                                                                                                                                                           | `expected`                                                                                                                                                                                                                                    |
-| `ENUM`         | `enum()`                                                                                                                                                                                            | `allowed` (array of backed values or case names)                                                                                                                                                                                              |
-| `CUSTOM`       | `satisfies()` (default)                                                                                                                                                                             | as supplied                                                                                                                                                                                                                                   |
+| Code           | Emitted by                                                                                                                                                                                                      | Params                                                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `REQUIRED`     | `required()` when the value is null                                                                                                                                                                             | —                                                                                                                                                                                                       |
+| `INVALID_TYPE` | a validator's own type check; also a rule with a native parameter type (a built-in constraint, or a typed `satisfies()` callable) when a preceding `transform()` or `pipe()` hands it a value of the wrong type | `expected` for a validator's type check (see below); `actual` (the value's runtime type, e.g. `'string'`, `'int'`, `'array'`) for the rule-mismatch case. An error carries one or the other, never both |
+| `IN`           | `in()`                                                                                                                                                                                                          | `allowed` (array)                                                                                                                                                                                       |
+| `CONST`        | `const()`                                                                                                                                                                                                       | `expected`                                                                                                                                                                                              |
+| `ENUM`         | `enum()`                                                                                                                                                                                                        | `allowed` (array of backed values or case names)                                                                                                                                                        |
+| `CUSTOM`       | `satisfies()` (default)                                                                                                                                                                                         | as supplied                                                                                                                                                                                             |
+
+`INVALID_TYPE` reports these `expected` values:
+
+| `expected`          | Emitted by                                                                     |
+| ------------------- | ------------------------------------------------------------------------------ |
+| `string`            | `isString()`                                                                   |
+| `int`               | `isInt()`                                                                      |
+| `float`             | `isFloat()` (including an integer too large to widen without losing precision) |
+| `bool`              | `isBool()`                                                                     |
+| `array`             | `isArray()` given a non-array                                                  |
+| `indexed_array`     | `isArray()` given an array that is not a list                                  |
+| `associative_array` | `isAssociative()`                                                              |
+| `stdClass`          | `isObject()`                                                                   |
+| a class name        | `isInstance()`                                                                 |
+
+`CONST` and `IN` treat an integer and a float of the same numeric value as equal, so
+`Validator::isFloat()->in([1, 2])` accepts `2.0`.
 
 ### Logical combinators
 
@@ -146,7 +169,7 @@ constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or messag
 | `ANY_OF`  | `satisfiesAny()` / `Validator::anyOf()` | —      |
 | `NONE_OF` | `satisfiesNone()` / `Validator::not()`  | —      |
 
-Each combinator emits a single error with its own code at the value's path; the inner validators' structured errors (their codes, paths, and params) are **not** surfaced. This is deliberate — for `ANY_OF` there is no single cause to report, and collapsing keeps the error shape predictable.
+Each combinator emits a single error with its own code at the value's path; the inner validators' structured errors (their codes, paths, and params) are **not** surfaced. For `ANY_OF` there is no single cause to report, and collapsing keeps the error shape predictable. The same applies to a validator passed to `satisfies()`: it fails with one `CUSTOM` error (or the code you supply), not with the operand's errors.
 
 If you need the individual coded errors that a combinator flattens, chain the rules directly on the validator instead:
 
@@ -163,25 +186,25 @@ Validator::isString()->minLength(8)->pattern('/[A-Z]/');
 
 ### String
 
-| Code               | Emitted by              | Params       |
-| ------------------ | ----------------------- | ------------ |
-| `STRING_TOO_SHORT` | `minLength()`           | `min`        |
-| `STRING_TOO_LONG`  | `maxLength()`           | `max`        |
-| `STRING_LENGTH`    | `length()`              | `length`     |
-| `STRING_BETWEEN`   | `between()`             | `min`, `max` |
-| `NOT_EMPTY`        | `notEmpty()`            | —            |
-| `EMAIL`            | `email()`               | —            |
-| `URL`              | `url()`                 | —            |
-| `UUID`             | `uuid()`                | `variant`    |
-| `IP`               | `ip()`                  | `version`    |
-| `PATTERN`          | `pattern()` / `regex()` | `pattern`    |
-| `DATETIME`         | `datetime()`            | `format`     |
-| `DATE`             | `date()`                | `format`     |
-| `HOSTNAME`         | `hostname()`            | —            |
-| `DOMAIN`           | `domain()`              | —            |
-| `TIME`             | `time()`                | —            |
-| `BASE64`           | `base64()`              | `variant`    |
-| `HEX`              | `hex()`                 | —            |
+| Code               | Emitted by              | Params                                             |
+| ------------------ | ----------------------- | -------------------------------------------------- |
+| `STRING_TOO_SHORT` | `minLength()`           | `min`                                              |
+| `STRING_TOO_LONG`  | `maxLength()`           | `max`                                              |
+| `STRING_LENGTH`    | `length()`              | `length`                                           |
+| `STRING_BETWEEN`   | `between()`             | `min`, `max`                                       |
+| `NOT_EMPTY`        | `notEmpty()`            | —                                                  |
+| `EMAIL`            | `email()`               | —                                                  |
+| `URL`              | `url()`                 | —                                                  |
+| `UUID`             | `uuid()`                | `variant` (enum case name, e.g. `'V4'`, `'Any'`)   |
+| `IP`               | `ip()`                  | `version` (enum case name, e.g. `'IPv4'`, `'Any'`) |
+| `PATTERN`          | `pattern()` / `regex()` | `pattern`                                          |
+| `DATETIME`         | `datetime()`            | `format`                                           |
+| `DATE`             | `date()`                | `format`                                           |
+| `HOSTNAME`         | `hostname()`            | —                                                  |
+| `DOMAIN`           | `domain()`              | —                                                  |
+| `TIME`             | `time()`                | —                                                  |
+| `BASE64`           | `base64()`              | `variant` (enum case name, e.g. `'Standard'`)      |
+| `HEX`              | `hex()`                 | —                                                  |
 
 ### Numeric
 
@@ -197,10 +220,15 @@ Validator::isString()->minLength(8)->pattern('/[A-Z]/');
 | `NEGATIVE`         | `negative()`                           | —            |
 | `PORT`             | `port()` (int)                         | —            |
 
+Note the asymmetry between equivalent-looking rules: `gt(0)` reports `GREATER_THAN` with
+`threshold`, `positive()` reports `POSITIVE` without params, and `gte(0)` / `nonNegative()` report
+`NUMBER_TOO_SMALL` with `min`. Match on the code your schema actually uses.
+
 ### Array
 
 | Code                   | Emitted by      | Params                                           |
 | ---------------------- | --------------- | ------------------------------------------------ |
+| `NOT_EMPTY`            | `notEmpty()`    | —                                                |
 | `ARRAY_TOO_FEW_ITEMS`  | `minItems()`    | `min`                                            |
 | `ARRAY_TOO_MANY_ITEMS` | `maxItems()`    | `max`                                            |
 | `CONTAINS`             | `contains()`    | `value` (scalar form only)                       |
@@ -333,7 +361,7 @@ $validator = Validator::isString()
 
 ### Schema Validation Errors
 
-For nested structures, errors are collected hierarchically:
+For nested structures, errors from every field and level are collected into one flat list:
 
 ```php
 $userSchema = Validator::isAssociative([
@@ -410,7 +438,7 @@ try {
 
 **Cross-Item Validation Errors (Field-Level):**
 
-For uniqueness of a nested field, use `uniqueField()` — it produces the nested error structure and field-level paths automatically:
+For uniqueness of a nested field, use `uniqueField()` — it reports every member of a duplicate group at its field-level path:
 
 ```php
 $schema = Validator::isAssociative([
@@ -539,6 +567,7 @@ class ApiValidator
                 ->in(['success', 'error'], 'Status must be success or error'),
 
             'data' => Validator::isAssociative()
+                ->passthrough() // No schema: keep the payload as-is instead of stripping it to []
                 ->required('Data is required'),
 
             'timestamp' => Validator::isString()
@@ -579,10 +608,12 @@ class ConfigValidator
                 'database' => Validator::isString()->required('Database name is required')
             ])->required('Database configuration is required'),
 
+            // default() values are returned as given and are not run through the schema,
+            // so spell out the full default rather than relying on the nested defaults
             'cache' => Validator::isAssociative([
                 'driver' => Validator::isString()->in(['redis', 'memcached', 'file'])->default('file'),
                 'ttl' => Validator::isInt()->positive()->default(3600)
-            ])->default([]),
+            ])->default(['driver' => 'file', 'ttl' => 3600]),
 
             'debug' => Validator::isBool()->default(false)
         ]);
@@ -731,7 +762,7 @@ try {
     $email = Validator::isString()->email()->validate($input);
     sendEmail($email);
 } catch (ValidationException $e) {
-    logError($e->getMessage());
+    logError($e->getMessage()); // A JSON dump of every error, including its params
 }
 
 // Use tryValidate() when you need to handle errors without exceptions
