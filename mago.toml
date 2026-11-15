@@ -2,7 +2,9 @@ php-version = "8.3.0"
 
 [source]
 paths = ["src", "tests"]
-excludes = ["vendor"]
+# Staged Markdown is parsed as PHP when it contains code fences. Documentation
+# examples are not project code, so keep them out of lint and format.
+excludes = ["vendor", "**/*.md"]
 
 [formatter]
 print-width = 120
