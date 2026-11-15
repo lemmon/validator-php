@@ -15,6 +15,10 @@ preserve-breaking-array-like = true
 preserve-breaking-parameter-list = true
 preserve-breaking-attribute-list = true
 
+[linter]
+# Fail on every reported issue (note, help, warning, error), not just errors.
+minimum-fail-level = "note"
+
 [linter.rules]
 interface-name = { psr = false }
 trait-name = { psr = false }
