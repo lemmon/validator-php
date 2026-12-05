@@ -29,6 +29,12 @@ All notable changes to this project will be documented in this file.
   example that uses the public API only; removed the non-functional async example
 - Rewrote `ROADMAP.md` as a phased path to v1.0 with explicit exit criteria
 
+### Changed
+
+- Updated the Composer and npm development dependencies (Mago 1.64, PHPStan 2.4, Pest 4.7,
+  Prettier 3.10, lint-staged 17.6) and raised their constraint floors to the tested minors;
+  updated the CI workflow to `actions/checkout` v7, `actions/setup-node` v7, and `actions/cache` v6
+
 ## [0.19.0] - 2026-11-15
 
 ### Removed
