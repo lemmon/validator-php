@@ -16,7 +16,10 @@ class BoolValidator extends FieldValidator
         if ($value === '') {
             return null; // Empty string to null for form safety
         }
-        if (!is_scalar($value)) {
+        // Booleans need no conversion. Floats are not converted at all, as in isInt() and
+        // isString(): (string) would make the result depend on the precision ini setting
+        // (0.999999999999999 renders as "1").
+        if (!is_string($value) && !is_int($value)) {
             return $value;
         }
         $normalized = strtolower((string) $value);

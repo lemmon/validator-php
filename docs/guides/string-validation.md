@@ -328,20 +328,24 @@ Use regular expressions for custom string patterns:
 ```php
 // Alphanumeric only
 $alphanumericValidator = Validator::isString()
-    ->pattern('/^[A-Za-z0-9]+$/', 'Only letters and numbers allowed');
+    ->pattern('/^[A-Za-z0-9]+$/D', 'Only letters and numbers allowed');
 
 // Phone number (simple pattern)
 $phoneValidator = Validator::isString()
-    ->pattern('/^\+?[1-9]\d{1,14}$/', 'Invalid phone number format');
+    ->pattern('/^\+?[1-9]\d{1,14}$/D', 'Invalid phone number format');
 
 // Custom code format (2 letters + 4 digits)
 $codeValidator = Validator::isString()
-    ->pattern('/^[A-Z]{2}\d{4}$/', 'Code must be 2 uppercase letters followed by 4 digits');
+    ->pattern('/^[A-Z]{2}\d{4}$/D', 'Code must be 2 uppercase letters followed by 4 digits');
 
 $code = $codeValidator->validate('AB1234'); // Valid
 // $codeValidator->validate('ab1234'); // ❌ ValidationException (lowercase)
 // $codeValidator->validate('ABC123'); // ❌ ValidationException (wrong format)
 ```
+
+End anchored patterns with `$/D` (or `\z`). Without the `D` modifier, PHP's `$` also matches before
+a final newline, so `'/^\d{3}$/'` accepts `"123\n"`. The built-in format rules (`uuid()`, `hex()`,
+`time()`, `base64()`) already anchor this way.
 
 ### Regex Alias
 
@@ -349,8 +353,8 @@ The `regex()` method is an alias for `pattern()` and works identically:
 
 ```php
 // Both methods are equivalent
-$patternValidator = Validator::isString()->pattern('/^\d{3}$/');
-$regexValidator = Validator::isString()->regex('/^\d{3}$/');
+$patternValidator = Validator::isString()->pattern('/^\d{3}$/D');
+$regexValidator = Validator::isString()->regex('/^\d{3}$/D');
 
 // Both validate the same way
 $patternValidator->validate('123'); // Valid
@@ -420,7 +424,7 @@ $contactFormValidator = Validator::isAssociative([
 
     'phone' => Validator::isString()
         ->nullifyEmpty() // Optional field: empty → null
-        ->pattern('/^\+?[1-9]\d{1,14}$/', 'Invalid phone number format'),
+        ->pattern('/^\+?[1-9]\d{1,14}$/D', 'Invalid phone number format'),
 
     'message' => Validator::isString()
         ->required('Message is required')
@@ -479,7 +483,7 @@ $registrationSchema = Validator::isAssociative([
         ->required()
         ->minLength(3)
         ->maxLength(20)
-        ->pattern('/^[A-Za-z0-9_]+$/', 'Username can only contain letters, numbers, and underscores'),
+        ->pattern('/^[A-Za-z0-9_]+$/D', 'Username can only contain letters, numbers, and underscores'),
 
     'email' => Validator::isString()
         ->required()
@@ -503,14 +507,14 @@ $apiConfigSchema = Validator::isAssociative([
     'api_key' => Validator::isString()
         ->required()
         ->length(32, 'API key must be exactly 32 characters')
-        ->pattern('/^[A-Za-z0-9]+$/', 'API key contains invalid characters'),
+        ->pattern('/^[A-Za-z0-9]+$/D', 'API key contains invalid characters'),
 
     'endpoint' => Validator::isString()
         ->required()
         ->url('API endpoint must be a valid URL'),
 
     'version' => Validator::isString()
-        ->pattern('/^v\d+(\.\d+)*$/', 'Version must be in format v1, v1.0, v1.2.3, etc')
+        ->pattern('/^v\d+(\.\d+)*$/D', 'Version must be in format v1, v1.0, v1.2.3, etc')
         ->default('v1'),
 
     'user_agent' => Validator::isString()
@@ -531,7 +535,7 @@ $articleValidator = Validator::isAssociative([
 
     'slug' => Validator::isString()
         ->required()
-        ->pattern('/^[a-z0-9-]+$/', 'Slug can only contain lowercase letters, numbers, and hyphens')
+        ->pattern('/^[a-z0-9-]+$/D', 'Slug can only contain lowercase letters, numbers, and hyphens')
         ->satisfies(
             fn($slug) => !str_starts_with($slug, '-') && !str_ends_with($slug, '-'),
             'Slug cannot start or end with a hyphen'
@@ -545,7 +549,7 @@ $articleValidator = Validator::isAssociative([
         Validator::isString()
             ->minLength(2)
             ->maxLength(20)
-            ->pattern('/^[a-z0-9-]+$/', 'Tags can only contain lowercase letters, numbers, and hyphens')
+            ->pattern('/^[a-z0-9-]+$/D', 'Tags can only contain lowercase letters, numbers, and hyphens')
     )
 ]);
 ```

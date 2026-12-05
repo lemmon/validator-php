@@ -13,7 +13,10 @@ class StringValidator extends FieldValidator
      */
     protected function coerceValue(mixed $value): mixed
     {
-        return is_scalar($value) ? (string) $value : $value;
+        // Integers only. A boolean reaching a string field is a mistake, not text (false would
+        // become '' and pass required()), and a float has already lost its original spelling
+        // ('1.10' arrived as 1.1), with a rendering that depends on the precision ini setting.
+        return is_int($value) ? (string) $value : $value;
     }
 
     /**
@@ -58,31 +61,31 @@ class StringValidator extends FieldValidator
         return $this->satisfies(
             static fn(string $value): bool => match ($variant) {
                 UuidVariant::Any => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-7][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-[1-7][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V1 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-1[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-1[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V2 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-2[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-2[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V3 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-3[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V4 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V5 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
                 UuidVariant::V7 => preg_match(
-                    '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i',
+                    '/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',
                     $value,
                 ) === 1,
             },
@@ -255,7 +258,7 @@ class StringValidator extends FieldValidator
     public function time(?string $message = null): static
     {
         return $this->satisfies(
-            static fn(string $value): bool => preg_match('/^([01]\d|2[0-3]):([0-5]\d)(:([0-5]\d))?$/', $value) === 1,
+            static fn(string $value): bool => preg_match('/^([01]\d|2[0-3]):([0-5]\d)(:([0-5]\d))?$/D', $value) === 1,
             $message ?? 'Value must be a valid time in format HH:MM or HH:MM:SS',
             ValidationCode::TIME,
         );
@@ -267,16 +270,16 @@ class StringValidator extends FieldValidator
     ): static {
         return $this->satisfies(
             static fn(string $value): bool => match ($variant) {
-                Base64Variant::Standard => preg_match('/^[A-Za-z0-9+\/]*={0,2}$/', $value) === 1
+                Base64Variant::Standard => preg_match('/^[A-Za-z0-9+\/]*={0,2}$/D', $value) === 1
                     && ($decoded = base64_decode($value, true)) !== false
                     && base64_encode($decoded) === $value,
-                Base64Variant::UrlSafe => preg_match('/^[A-Za-z0-9\-_]*={0,2}$/', $value) === 1
+                Base64Variant::UrlSafe => preg_match('/^[A-Za-z0-9\-_]*={0,2}$/D', $value) === 1
                     && base64_decode(strtr($value, '-_', '+/'), true) !== false,
-                Base64Variant::Any => preg_match('/^[A-Za-z0-9+\/]*={0,2}$/', $value) === 1 // Try standard Base64 first
+                Base64Variant::Any => preg_match('/^[A-Za-z0-9+\/]*={0,2}$/D', $value) === 1 // Try standard Base64 first
                 && ($decoded = base64_decode($value, true)) !== false
                 && base64_encode($decoded) === $value
                     // Or try URL-safe Base64
-                    || preg_match('/^[A-Za-z0-9\-_]*={0,2}$/', $value) === 1
+                    || preg_match('/^[A-Za-z0-9\-_]*={0,2}$/D', $value) === 1
                     && base64_decode(strtr($value, '-_', '+/'), true) !== false,
             },
             $message ?? match ($variant) {
@@ -291,7 +294,7 @@ class StringValidator extends FieldValidator
     public function hex(?string $message = null): static
     {
         return $this->satisfies(
-            static fn(string $value): bool => preg_match('/^[0-9a-fA-F]+$/', $value) === 1,
+            static fn(string $value): bool => preg_match('/^[0-9a-fA-F]+$/D', $value) === 1,
             $message ?? 'Value must be a valid hexadecimal string',
             ValidationCode::HEX,
         );

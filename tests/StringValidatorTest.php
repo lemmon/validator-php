@@ -454,3 +454,23 @@ it('should use custom error message with UUID variant enum', function () {
     $validator = Validator::isString()->uuid(UuidVariant::V4, 'Must be UUID v4');
     $validator->validate('not-a-uuid');
 })->throws(ValidationException::class, 'Must be UUID v4');
+
+it('should reject a trailing newline in pattern-based format rules', function (Closure $make, string $valid) {
+    $validator = $make();
+
+    expect($validator->validate($valid))->toBe($valid);
+    expect($validator->tryValidate($valid . "\n")[0])->toBeFalse();
+})->with([
+    'uuid any' => [fn() => Validator::isString()->uuid(), '123e4567-e89b-12d3-a456-426614174000'],
+    'uuid v1' => [fn() => Validator::isString()->uuid(UuidVariant::V1), '550e8400-e29b-11d4-a716-446655440000'],
+    'uuid v2' => [fn() => Validator::isString()->uuid(UuidVariant::V2), '550e8400-e29b-21d4-a716-446655440000'],
+    'uuid v3' => [fn() => Validator::isString()->uuid(UuidVariant::V3), '550e8400-e29b-31d4-a716-446655440000'],
+    'uuid v4' => [fn() => Validator::isString()->uuid(UuidVariant::V4), '550e8400-e29b-41d4-a716-446655440000'],
+    'uuid v5' => [fn() => Validator::isString()->uuid(UuidVariant::V5), '550e8400-e29b-51d4-a716-446655440000'],
+    'uuid v7' => [fn() => Validator::isString()->uuid(UuidVariant::V7), '550e8400-e29b-71d4-a716-446655440000'],
+    'time' => [fn() => Validator::isString()->time(), '23:59'],
+    'hex' => [fn() => Validator::isString()->hex(), 'ff'],
+    'base64 standard' => [fn() => Validator::isString()->base64(), 'YWJj'],
+    'base64 url-safe' => [fn() => Validator::isString()->base64(Base64Variant::UrlSafe), 'abcd'],
+    'base64 any' => [fn() => Validator::isString()->base64(Base64Variant::Any), 'abcd'],
+]);

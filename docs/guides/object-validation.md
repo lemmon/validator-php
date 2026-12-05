@@ -435,7 +435,7 @@ $createUserRequest = Validator::isAssociative([
         ->required()
         ->minLength(3)
         ->maxLength(20)
-        ->pattern('/^[a-zA-Z0-9_]+$/', 'Username can only contain letters, numbers, and underscores'),
+        ->pattern('/^[a-zA-Z0-9_]+$/D', 'Username can only contain letters, numbers, and underscores'),
     'email' => Validator::isString()->email()->required(),
     'password' => Validator::isString()->minLength(8)->required(),
     'profile' => Validator::isAssociative([
@@ -630,7 +630,7 @@ $productSchema = Validator::isAssociative([
     'basic_info' => Validator::isAssociative([
         'name' => Validator::isString()->required()->minLength(3)->maxLength(100),
         'description' => Validator::isString()->required()->maxLength(2000),
-        'sku' => Validator::isString()->required()->pattern('/^[A-Z0-9-]+$/'),
+        'sku' => Validator::isString()->required()->pattern('/^[A-Z0-9-]+$/D'),
         'brand' => Validator::isString()->required()
     ]),
     'pricing' => Validator::isAssociative([
@@ -655,7 +655,7 @@ $productSchema = Validator::isAssociative([
     'seo' => Validator::isAssociative([
         'meta_title' => Validator::isString()->maxLength(60),
         'meta_description' => Validator::isString()->maxLength(160),
-        'slug' => Validator::isString()->pattern('/^[a-z0-9-]+$/')
+        'slug' => Validator::isString()->pattern('/^[a-z0-9-]+$/D')
     ])
 ]);
 ```

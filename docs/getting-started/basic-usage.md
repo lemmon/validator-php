@@ -117,7 +117,7 @@ $result = $coercing->validate('');    // Returns: null (form-safe!)
 > **Form Safety Note**: Empty strings convert to `null` (not `0`/`0.0`/`false`) to prevent dangerous defaults in form handling. See [Core Concepts - Form-Safe Empty String Handling](core-concepts.md#form-safe-empty-string-handling) for details.
 
 Integer coercion accepts integer-form strings but does not truncate decimal strings. `isFloat()`
-accepts floats and integers (widening integers to float, as PHP's `strict_types` mode does) but
+accepts finite floats and integers (widening integers to float, as PHP's `strict_types` mode does) but
 rejects numeric strings unless `coerce()` is enabled. Without `coerce()`, the container validators
 keep lists, associative arrays, and `stdClass` strictly apart. The exact conversions each validator
 performs are listed in the
@@ -304,7 +304,7 @@ $complexValidator = Validator::isString()
     ->required()
     ->minLength(8)
     ->maxLength(100)
-    ->pattern('/^[A-Za-z0-9]+$/')
+    ->pattern('/^[A-Za-z0-9]+$/D')
     ->satisfies(
         fn($value) => !in_array(strtolower($value), ['password', '123456']),
         'Password cannot be a common weak password'

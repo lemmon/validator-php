@@ -60,7 +60,7 @@ $validator = Validator::isArray();
 $validator->validate(['key' => 'value']);
 ```
 
-The exception is `coerce()`, which converts an associative array to a list by dropping its keys; see [Type Coercion](#type-coercion).
+`coerce()` does not change this: it reindexes an array whose keys are all integers, but rejects one with any string key; see [Type Coercion](#type-coercion).
 
 For associative arrays, use `Validator::isAssociative()` instead. See the [Object & Schema Validation](object-validation.md#associative-array-validation) guide for complete documentation on associative array validation.
 
@@ -157,7 +157,7 @@ $result = $emailValidator->validate($emails);
 
 `filterEmpty()` and `items()` are settings rather than pipeline steps, so their position in the chain does not matter: empty values are always removed first, then the remaining items are validated, and only then do the pipeline steps (`minItems()`, `contains()`, `satisfies()`, `pipe()`, ...) run in the order written.
 
-Because filtering reindexes the list before items are validated, item error paths and the `$key` / `$input` handed to item rules refer to positions in the **filtered** list. Validating `['', 'bad']` against `filterEmpty()->items(Validator::isString()->email())` reports the error at path `0`, although `'bad'` was at index 1 of the submitted array. The same holds for `coerce()` on an associative input: its keys are dropped first, so errors are reported by position, not by the original key. Avoid `filterEmpty()` where errors must be mapped back to individual form inputs.
+Because filtering reindexes the list before items are validated, item error paths and the `$key` / `$input` handed to item rules refer to positions in the **filtered** list. Validating `['', 'bad']` against `filterEmpty()->items(Validator::isString()->email())` reports the error at path `0`, although `'bad'` was at index 1 of the submitted array. The same holds for `coerce()` on a sparse list (`[0 => 'a', 2 => 'b']`): it is reindexed first, so errors are reported by position, not by the original index. Avoid `filterEmpty()` where errors must be mapped back to individual form inputs.
 
 ### Real-World Use Cases
 
@@ -207,20 +207,22 @@ $result = $validator->validate('');
 // Result: null (use ->default([]) if an empty field should mean an empty array)
 ```
 
-### Associative Array to Indexed Array
+### Sparse List to List
 
 ```php
 $validator = Validator::isArray()->coerce();
 
-// Associative array gets converted to indexed array (values only)
-$result = $validator->validate(['key1' => 'value1', 'key2' => 'value2']);
-// Result: ['value1', 'value2']
+// Integer keys with gaps (form rows after one was removed) are reindexed in their existing order
+$result = $validator->validate([0 => 'first', 2 => 'third']);
+// Result: ['first', 'third']
 
-$result = $validator->validate(['a' => 1, 'b' => 2, 'c' => 3]);
-// Result: [1, 2, 3]
+// Any string key means a map reached a list field: rejected, never flattened
+$validator->validate(['key1' => 'value1', 'key2' => 'value2']); // Throws ValidationException
 ```
 
-The keys are discarded without an error. This suits form input such as `tags[3]=a&tags[7]=b`; if a keyed array reaching a list field indicates a mistake in your data, leave `coerce()` off the array validator and enable it on the item validator only. Objects are never converted.
+This suits form input such as `tags[3]=a&tags[7]=b`. Dropping the keys of a map would lose data, so an array with any non-numeric string key fails with `INVALID_TYPE` (`expected: indexed_array`). Objects are never converted.
+
+PHP stores numeric-string keys as integers, so a map keyed by numeric IDs, such as `json_decode('{"101": "Alice", "205": "Bob"}', true)`, looks exactly like a sparse list: `coerce()` reindexes it to `['Alice', 'Bob']` and the IDs are lost. Validate such maps with `isAssociative()` instead.
 
 ### Coercion with Null Handling
 
@@ -604,7 +606,7 @@ $fileValidator = Validator::isArray()->items(
 $tagValidator = Validator::isArray()
     ->items(
         Validator::isString()
-            ->pattern('/^[a-zA-Z0-9-_]+$/', 'Tags can only contain letters, numbers, hyphens, and underscores')
+            ->pattern('/^[a-zA-Z0-9-_]+$/D', 'Tags can only contain letters, numbers, hyphens, and underscores')
             ->minLength(2)
             ->maxLength(50)
     )

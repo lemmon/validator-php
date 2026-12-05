@@ -23,8 +23,10 @@ class IntValidator extends FieldValidator
         }
 
         // Optional sign + digits only, so leading zeros ("08") still coerce -- unlike decimal
-        // strings or scientific notation, which FILTER_VALIDATE_INT already rejects below.
-        if (!preg_match('/^[+-]?\d+$/', $value)) {
+        // strings or scientific notation, which FILTER_VALIDATE_INT already rejects below. The
+        // D modifier keeps "$" from matching before a trailing newline: FILTER_VALIDATE_INT trims
+        // whitespace, so "5\n" would otherwise coerce while " 5" is rejected.
+        if (!preg_match('/^[+-]?\d+$/D', $value)) {
             return $value;
         }
 

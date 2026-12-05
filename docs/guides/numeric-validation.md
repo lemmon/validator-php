@@ -77,8 +77,8 @@ $coercingFloat = Validator::isFloat()->coerce();
 $result = $coercingFloat->validate('123.45'); // Returns: 123.45 (float)
 ```
 
-Without `coerce()`, floats and integers are accepted — integers widen to float, the same conversion
-PHP's `strict_types` mode permits (and JSON decodes every whole number as an integer). Numeric
+Without `coerce()`, finite floats and integers are accepted (`NAN`, `INF`, and `-INF` are rejected) — integers widen to float, the same conversion
+PHP's `strict_types` mode permits. Note that JSON's `1.0` decodes to a float, not an integer, so it passes `isFloat()` but is rejected by `isInt()` even with `coerce()`. Numeric
 strings require coercion. An integer beyond +/-2^53 is rejected rather than widened, since not
 every such integer has an exact float representation.
 
@@ -224,28 +224,33 @@ $result = $coercingFloat->validate('123'); // Returns: 123.0 (float)
 $result = $coercingFloat->validate(42); // Returns: 42.0 (float)
 ```
 
-Float coercion accepts whatever PHP's `is_numeric()` accepts, which includes scientific notation
-(`'1e3'` → `1000.0`), a leading dot (`'.5'`), and surrounding whitespace (`' 1.5 '`). An
-integer-form string is converted only within +/-2^53.
+Float coercion accepts what PHP's `is_numeric()` accepts, which includes scientific notation
+(`'1e3'` → `1000.0`) and a leading dot (`'.5'`), except surrounding whitespace: `' 1.5'` is
+rejected, as it is by `isInt()->coerce()`. An integer-form string is converted only within +/-2^53.
 
-`isFloat()` accepts every PHP float, including `NAN` and `INF`, and the range rules treat them like
-any other float (`INF` passes `min(0)`). Infinity is reachable from external input:
-
-```php
-Validator::isFloat()->coerce()->min(0)->validate('1e309'); // Returns: INF (the string overflows)
-Validator::isFloat()->min(0)->validate(json_decode('1e309')); // Returns: INF (json_decode overflows)
-```
-
-`NAN` has no numeric-string or JSON form and can only come from PHP code. Whenever the result must
-be finite (for arithmetic, storage, or `json_encode()`, which fails on `INF`), add a finiteness
-check, and put it before the range rules:
+`isFloat()` rejects `NAN`, `INF`, and `-INF` with `INVALID_TYPE`, with or without `coerce()`.
+Infinity is reachable from external input, and both paths fail instead of letting `INF` through
+the range rules:
 
 ```php
-$amount = Validator::isFloat()
-    ->coerce()
-    ->satisfies(fn(float $v) => is_finite($v), 'Value must be a finite number')
-    ->min(0);
+Validator::isFloat()->coerce()->min(0)->validate('1e309'); // Throws: the string would overflow to INF
+Validator::isFloat()->min(0)->validate(json_decode('1e309')); // Throws: json_decode overflows to INF
 ```
+
+The check applies to the input only. A `pipe()` or `transform()` step runs after it and can still
+produce `INF`, so add a finiteness check after any such step whose output must stay finite:
+
+```php
+$doubled = Validator::isFloat()
+    ->pipe(fn(float $v) => $v * 2)
+    ->satisfies(fn(float $v) => is_finite($v), 'Value must be a finite number');
+
+$doubled->validate(PHP_FLOAT_MAX); // Throws: the pipe overflows to INF
+```
+
+A `default()` is not covered by either check: rules skip `null`, and the default is applied
+afterwards and returned as given. If the output must be finite, make sure the default value (or
+what a `defaultUsing()` factory returns) is finite itself.
 
 ## Invalid Constraint Configuration
 

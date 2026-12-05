@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Lemmon\Validator\ValidationCode;
 use Lemmon\Validator\ValidationException;
 use Lemmon\Validator\Validator;
 
@@ -112,14 +113,49 @@ it('should coerce string to single-item array', function () {
     expect($data)->toBe(['a,b,c']);
 });
 
-it('should coerce associative arrays to indexed arrays', function () {
+it('should reindex sparse lists when coercing', function () {
     $validator = Validator::isArray()->coerce();
 
-    $data = $validator->validate(['key1' => 'value1', 'key2' => 'value2']);
-    expect($data)->toBe(['value1', 'value2']);
+    // Form rows items[0], items[2] after the middle row was removed
+    $data = $validator->validate([0 => 'first', 2 => 'third']);
+    expect($data)->toBe(['first', 'third']);
+});
 
-    $data = $validator->validate(['a' => 1, 'b' => 2, 'c' => 3]);
-    expect($data)->toBe([1, 2, 3]);
+it('should reject associative arrays when coercing instead of dropping their keys', function () {
+    [$valid, , $errors] = Validator::isArray()
+        ->coerce()
+        ->items(Validator::isString())
+        ->tryValidate(['key1' => 'value1', 'key2' => 'value2']);
+
+    expect($valid)->toBeFalse();
+    expect($errors)->toHaveCount(1);
+    expect($errors[0]->getPath())->toBe('');
+    expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
+    expect($errors[0]->getParams())->toBe(['expected' => 'indexed_array']);
+});
+
+it('should reject a sparse list without coerce()', function () {
+    [$valid, , $errors] = Validator::isArray()->tryValidate([0 => 'a', 2 => 'c']);
+
+    expect($valid)->toBeFalse();
+    expect($errors[0]->getParams())->toBe(['expected' => 'indexed_array']);
+});
+
+it('should validate the items of a reindexed sparse list by position', function () {
+    $seen = [];
+    [$valid, , $errors] = Validator::isArray()
+        ->coerce()
+        ->items(Validator::isString()->satisfies(static function ($value, $key, $input) use (&$seen): bool {
+            $seen[] = [$key, $input];
+
+            return $value !== 'bad';
+        }))
+        ->tryValidate([0 => 'a', 2 => 'bad']);
+
+    expect($valid)->toBeFalse();
+    expect($errors)->toHaveCount(1);
+    expect($errors[0]->getSegments())->toBe([1]);
+    expect($seen)->toBe([['0', ['a', 'bad']], ['1', ['a', 'bad']]]);
 });
 
 it('should coerce scalar values to array', function () {

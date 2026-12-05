@@ -424,34 +424,51 @@ $result = $arrayValidator->validate($obj); // Returns: ['key' => 'value']
 Coercion runs once, on the raw input, before the type check. A value it cannot convert is left
 unchanged and then fails the type check with `INVALID_TYPE`.
 
-| Validator         | Accepted without `coerce()`     | Additionally converted by `coerce()`                                                                                                                                            |
-| ----------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `isString()`      | strings                         | any scalar, cast with `(string)`: `123` → `'123'`, `1.0` → `'1'`, `true` → `'1'`, `false` → `''`. `''` stays `''`                                                               |
-| `isInt()`         | integers                        | integer-form strings within the platform range: `'42'`, `'-7'`, `'+5'`, `'007'`. `''` → `null`                                                                                  |
-| `isFloat()`       | floats; integers within +/-2^53 | numeric strings as PHP's `is_numeric()` defines them: `'1.5'`, `'.5'`, `'1e3'`, `' 1.5 '`; integer-form strings only within +/-2^53. `''` → `null`                              |
-| `isBool()`        | booleans                        | scalars whose string form is, case-insensitively, `true`/`on`/`1` (→ `true`) or `false`/`off`/`0` (→ `false`); this covers the numbers `1`, `0`, `1.0`, `0.0`. `''` → `null`    |
-| `isArray()`       | lists                           | associative arrays (keys are dropped, values kept in order); any other scalar is wrapped into a one-item list: `'x'` → `['x']`, `0` → `[0]`, `false` → `[false]`. `''` → `null` |
-| `isAssociative()` | non-list arrays and `[]`        | `stdClass` → array of its public properties. `''` → `null`                                                                                                                      |
-| `isObject()`      | `stdClass`                      | associative arrays and `[]` → `stdClass`. `''` → `null`                                                                                                                         |
-| `isInstance()`    | instances of the class          | `''` → `null` only                                                                                                                                                              |
-| `anyOf()` etc.    | anything                        | nothing; `coerce()` on a combinator is a no-op                                                                                                                                  |
+What each validator accepts without `coerce()`, and what `coerce()` additionally converts:
+
+- **`isString()`** accepts strings. `coerce()` converts integers: `123` → `'123'`. `''` stays `''`.
+- **`isInt()`** accepts integers. `coerce()` converts integer-form strings within the platform
+  range: `'42'`, `'-7'`, `'+5'`, `'007'`. `''` → `null`.
+- **`isFloat()`** accepts finite floats and integers within +/-2^53. `coerce()` converts numeric
+  strings as PHP's `is_numeric()` defines them, without surrounding whitespace: `'1.5'`, `'.5'`,
+  `'1e3'`; integer-form strings only within +/-2^53. `''` → `null`.
+- **`isBool()`** accepts booleans. `coerce()` converts, case-insensitively, `'true'`/`'on'`/`'1'`
+  (→ `true`) and `'false'`/`'off'`/`'0'` (→ `false`), plus the integers `1` and `0`.
+  `''` → `null`.
+- **`isArray()`** accepts lists. `coerce()` reindexes arrays with only integer keys, in their
+  existing order (`[0 => 'a', 2 => 'c']` → `['a', 'c']`), and wraps any scalar into a one-item
+  list: `'x'` → `['x']`, `0` → `[0]`, `false` → `[false]`. `''` → `null`.
+- **`isAssociative()`** accepts non-list arrays and `[]`. `coerce()` converts `stdClass` to an array
+  of its public properties. `''` → `null`.
+- **`isObject()`** accepts `stdClass`. `coerce()` converts associative arrays and `[]` to
+  `stdClass`. `''` → `null`.
+- **`isInstance()`** accepts instances of the class. `coerce()` converts only `''` → `null`.
+- **`anyOf()`, `allOf()`, `not()`** accept anything. `coerce()` on a combinator is a no-op.
 
 Conversions that are deliberately **not** performed:
 
+- `isString()->coerce()` rejects booleans and floats. A boolean reaching a string field is a
+  mistake, not text, and a float has already lost its original spelling (`'1.10'` arrived as `1.1`).
 - `isInt()->coerce()` rejects decimal strings (`'12.5'`), scientific notation (`'1e3'`), floats
-  (`5.0`), booleans, and strings padded with whitespace (`' 5'`). Trim first if your input may carry
-  whitespace; note that `isFloat()->coerce()` does accept surrounding whitespace.
-- `isBool()->coerce()` rejects `'yes'`/`'no'` and any number other than `1` or `0`.
-- `isAssociative()->coerce()` and `isObject()->coerce()` never convert a non-empty list, and
-  `isArray()->coerce()` never converts an object.
-- `isString()->coerce()` turns `false` into `''`, which is a valid string and passes `required()`.
-  Add `nullifyEmpty()` or `notEmpty()` if that matters.
+  (`5.0`), and booleans.
+- `isInt()->coerce()` and `isFloat()->coerce()` reject strings with leading or trailing whitespace
+  (`' 5'`, `"1.5\n"`). Coercion runs before the pipeline, so `pipe('trim')` cannot help; trim the
+  raw input first if it may carry whitespace.
+- `isBool()->coerce()` rejects `'yes'`/`'no'`, any integer other than `1` or `0`, and every float
+  (`1.0` included), as `isInt()->coerce()` rejects `5.0`.
+- `isArray()->coerce()` rejects an array with any non-numeric string key: dropping the keys of a map
+  would lose data. It never converts an object. PHP stores numeric-string keys as integers, though,
+  so a map keyed by numeric IDs (`{"101": "Alice"}` decoded to an array) cannot be told apart from a
+  sparse list: it is reindexed and its keys are lost. Validate such maps with `isAssociative()`.
+- `isAssociative()->coerce()` and `isObject()->coerce()` never convert a non-empty list.
 
-`isFloat()` accepts every PHP float, including `NAN` and `INF`, and the range rules treat them like
-any other float (`INF` passes `min(0)`). Infinity is reachable from external input: a numeric
-string that overflows, such as `'1e309'`, coerces to `INF`, and `json_decode('1e309')` yields `INF`
-before validation even starts. Whenever the result must be finite (for arithmetic, storage, or
-`json_encode()`, which fails on `INF`), add `->satisfies(fn($v) => is_finite($v))`.
+`isFloat()` rejects `NAN`, `INF`, and `-INF` with `INVALID_TYPE`, with or without `coerce()`.
+Infinity is reachable from external input: a numeric string that overflows, such as `'1e309'`,
+casts to `INF`, and `json_decode('1e309')` yields `INF` before validation even starts. Both are
+rejected. The check applies to the input only: a `pipe()` or `transform()` step can still produce
+`INF` (`PHP_FLOAT_MAX * 2`); when its output must be finite, add
+`->satisfies(fn($v) => is_finite($v))` after it. A `default()` is applied after all rules and
+returned as given, so a default must itself be finite.
 
 Validation is runtime typed. `validate()` returns `mixed` because `transform()` can intentionally
 produce any PHP type; static schema-output inference is not part of the v1.0 API contract.

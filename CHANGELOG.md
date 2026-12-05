@@ -6,8 +6,8 @@ All notable changes to this project will be documented in this file.
 
 ### Documentation
 
-- Corrected documentation that described behavior the library does not have. No code changed; the
-  docs now state what the code does:
+- Corrected documentation that described behavior the library does not have. These corrections
+  changed no code; the docs now state what the code did at the time:
   - `pipe()` is described as same-type sanitization by convention; its result is not type-checked
   - `nullifyEmpty()` is a pipeline step that runs after the type check, so it cannot rescue `''` on
     numeric or boolean validators; `coerce()` alone is what makes those form-safe
@@ -21,9 +21,8 @@ All notable changes to this project will be documented in this file.
     and never change the output; `required()` on an operand does not make the outer value required
   - `default()` values are returned as given and are not run through a nested schema
   - built-in function names cannot be used directly as `satisfies()` rules (`ArgumentCountError`)
-- Added a coercion reference table (accepted input and conversions per validator), the complete
-  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme, `isFloat()`
-  accepting `NAN`/`INF` (with `INF` reachable from overflowing numeric strings and JSON), item
+- Added a coercion reference (accepted input and conversions per validator), the complete
+  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme, item
   error paths after `filterEmpty()`, and duplicate `outputKey()` targets
 - Replaced the subclassing guide with a factory-function pattern plus a narrowly scoped subclass
   example that uses the public API only; removed the non-functional async example
@@ -31,9 +30,40 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **BREAKING:** `StringValidator::coerce()` now converts integers only. Booleans and floats are left
+  unchanged and fail with `INVALID_TYPE`: `false` used to become `''` and pass `required()`, and a
+  float rendered through PHP's `precision` ini setting. If your input really carries them, convert
+  them to strings before validation
+- **BREAKING:** `FloatValidator` now rejects `NAN`, `INF`, and `-INF` with `INVALID_TYPE`
+  (`expected: float`), with or without `coerce()`. This covers external input that overflows, such
+  as the string `'1e309'` under `coerce()` (which now stays unconverted, so a failed
+  `tryValidate()` returns the submitted string) and `json_decode('1e309')`. The check covers the
+  input only: a `satisfies(fn($v) => is_finite($v))` that guarded the raw input can be removed, but
+  keep one after a `pipe()` or `transform()` step that can overflow
+- **BREAKING:** `FloatValidator::coerce()` now rejects numeric strings with leading or trailing
+  whitespace (`' 1.5 '`), matching `IntValidator::coerce()`. Trim the raw input first if it may
+  carry whitespace
+- **BREAKING:** `IntValidator::coerce()` no longer accepts an integer string with a trailing newline
+  (`"5\n"`, as returned by `fgets()` or `file()`), which slipped past the whitespace rule that
+  already rejected `' 5'`. Trim the raw input first if it may carry whitespace
+- **BREAKING:** `BoolValidator::coerce()` no longer converts floats; only strings and the integers
+  `1` and `0` are converted. Floats went through their string form, which depended on the
+  `precision` ini setting (`0.999999999999999` became `true`), and no other validator coerces
+  floats into another type. Send `1`/`0` or `true`/`false` instead of `1.0`/`0.0`
+- **BREAKING:** `ArrayValidator::coerce()` now reindexes only arrays whose keys are all integers
+  (sparse lists such as `[0 => 'a', 2 => 'c']`). An array with any non-numeric string key fails
+  with `INVALID_TYPE` (`expected: indexed_array`) instead of silently losing its keys. Numeric-string
+  keys are stored by PHP as integers, so a map keyed by numeric IDs is still reindexed; validate
+  such maps with `isAssociative()`. If you relied on
+  flattening a map, pass `array_values($input)` explicitly
 - Updated the Composer and npm development dependencies (Mago 1.64, PHPStan 2.4, Pest 4.7,
   Prettier 3.10, lint-staged 17.6) and raised their constraint floors to the tested minors;
   updated the CI workflow to `actions/checkout` v7, `actions/setup-node` v7, and `actions/cache` v6
+
+### Fixed
+
+- `uuid()`, `time()`, `hex()`, and `base64()` no longer accept a value with a trailing newline
+  (`"ff\n"`); their patterns let `$` match before a final newline
 
 ## [0.19.0] - 2026-11-15
 

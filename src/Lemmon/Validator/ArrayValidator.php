@@ -276,13 +276,20 @@ class ArrayValidator extends FieldValidator
             return $value;
         }
 
-        // If it's already an array, convert associative to indexed
         if (is_array($value)) {
-            // If it's already a list, return as-is
             if (array_is_list($value)) {
                 return $value;
             }
-            // Convert associative array to indexed array
+
+            // Reindex only a sparse list (integer keys, e.g. form rows items[0], items[2] after a
+            // row was removed). Any string key means a map reached a list field: dropping its keys
+            // would lose data, so leave it for validateType() to reject.
+            foreach ($value as $k => $_) {
+                if (!is_int($k)) {
+                    return $value;
+                }
+            }
+
             return array_values($value);
         }
 

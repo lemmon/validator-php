@@ -55,8 +55,9 @@ static not(FieldValidator $validator, ?string $message = null): FieldValidator
 ```
 
 `isInt()` accepts only PHP integers; `coerce()` additionally accepts integer-form strings that fit
-the platform integer range. `isFloat()` accepts floats and integers (integers widen to float,
-matching PHP's `strict_types` widening); `coerce()` additionally accepts numeric strings.
+the platform integer range. `isFloat()` accepts finite floats and integers (integers widen to float,
+matching PHP's `strict_types` widening; `NAN`/`INF` are rejected); `coerce()` additionally accepts
+numeric strings without surrounding whitespace.
 `isArray()` accepts lists. `isAssociative()` rejects non-empty lists
 but accepts `[]` because PHP cannot distinguish an empty list from an empty map. `isObject()` accepts
 `stdClass` only. `isInstance()` accepts any instance of the given class, interface, or enum
@@ -180,7 +181,7 @@ By default, outputs only schema-defined keys (plus defaults), so a schema-less `
 
 ```php
 in(array $values, ?string $message = null): static
-// Coercion handles scalars whose string form is (case-insensitive) 'true','on','1' -> true; 'false','off','0' -> false
+// Coercion: strings (case-insensitive) 'true','on','1' -> true; 'false','off','0' -> false; ints 1/0 likewise; floats are never converted
 ```
 
 ### InstanceValidator (`Validator::isInstance()`)
@@ -197,11 +198,11 @@ Identity check only -- for `stdClass` property validation against a schema, use 
 
 Accepted without `coerce()` / additionally converted with `coerce()`:
 
-- `isString()`: strings / any scalar via `(string)` (`123` -> `'123'`, `1.0` -> `'1'`, `true` -> `'1'`, `false` -> `''`); `''` stays `''`.
-- `isInt()`: ints / integer-form strings in platform range (`'42'`, `'-7'`, `'+5'`, `'007'`); `''` -> null. Rejected: decimal strings, scientific notation, floats (`5.0`), bools, whitespace-padded strings (`' 5'`).
-- `isFloat()`: floats (incl. `NAN`/`INF`) and ints within +/-2^53 / `is_numeric()` strings (`'1.5'`, `'.5'`, `'1e3'`, `' 1.5 '`), integer-form strings only within +/-2^53; `''` -> null. `INF` is reachable from external input: `'1e309'` coerces to `INF` and `json_decode('1e309')` is `INF`; range rules let it through (`INF` passes `min(0)`). Add `satisfies(fn($v) => is_finite($v))` when a finite result is required.
-- `isBool()`: bools / scalars whose string form is `true|on|1` or `false|off|0`, case-insensitive (covers `1`, `0`, `1.0`, `0.0`); `''` -> null. Rejected: `'yes'`, `'no'`, `2`.
-- `isArray()`: lists / associative arrays (keys dropped via `array_values`), any other scalar wrapped (`'x'` -> `['x']`, `0` -> `[0]`, `false` -> `[false]`); `''` -> null. Objects are not converted.
+- `isString()`: strings / ints (`123` -> `'123'`); `''` stays `''`. Rejected: bools, floats.
+- `isInt()`: ints / integer-form strings in platform range (`'42'`, `'-7'`, `'+5'`, `'007'`); `''` -> null. Rejected: decimal strings, scientific notation, floats (`5.0`), bools, strings with leading or trailing whitespace (`' 5'`, `"5\n"`).
+- `isFloat()`: finite floats and ints within +/-2^53 / `is_numeric()` strings without surrounding whitespace (`'1.5'`, `'.5'`, `'1e3'`), integer-form strings only within +/-2^53; `''` -> null. Rejected with `INVALID_TYPE` (`expected: float`), with or without `coerce()`: `NAN`, `INF`, `-INF` (incl. `json_decode('1e309')` and the coerced `'1e309'`), and whitespace-padded strings (`' 1.5'`). An overflowing string stays unconverted, so a failed `tryValidate()` returns it, not `INF`. The check covers the input only: a `pipe()`/`transform()` step can still produce `INF` (add an `is_finite` rule after it), and `default()` is applied after all rules and never validated, so the default itself must be finite.
+- `isBool()`: bools / strings `true|on|1` or `false|off|0` (case-insensitive), and the ints `1`/`0`; `''` -> null. Rejected: `'yes'`, `'no'`, `2`, every float (`1.0` included).
+- `isArray()`: lists / arrays with only integer keys, reindexed in existing order (`[0 => 'a', 2 => 'c']` -> `['a', 'c']`), any scalar wrapped (`'x'` -> `['x']`, `0` -> `[0]`, `false` -> `[false]`); `''` -> null. Rejected: arrays with any non-numeric string key, objects. PHP stores numeric-string keys as ints, so a map keyed by numeric IDs (`json_decode('{"101":"Alice"}', true)`) is indistinguishable from a sparse list and is reindexed, losing its keys; validate such maps with `isAssociative()`.
 - `isAssociative()`: non-list arrays and `[]` / `stdClass` -> public properties; `''` -> null. Non-empty lists are never converted.
 - `isObject()`: `stdClass` / associative arrays and `[]` -> `stdClass`; `''` -> null. Non-empty lists are never converted.
 - `isInstance()`: instances / `''` -> null only.

@@ -82,7 +82,9 @@ necessarily what the caller passed in:
   `stdClass` as `$input` even when the caller supplied an array, so read it with `$input->name`,
   not `$input['name']`. A field of `Validator::isAssociative()->coerce()` receives an array even
   when the caller supplied an object. An item of `Validator::isArray()->coerce()` receives the
-  resulting list, with the keys of an associative input already dropped.
+  reindexed list, so a sparse input (`[0 => 'a', 2 => 'b']`) arrives with keys `0` and `1`. An
+  array with string keys never reaches the items: it fails with `INVALID_TYPE` at the container
+  path.
 - **`filterEmpty()` has run.** Validating `['', 'x']` with `filterEmpty()` hands the item rule
   `$key === '0'` and `$input === ['x']`. Offsets refer to the filtered list, not to the original
   input.

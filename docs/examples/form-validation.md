@@ -299,14 +299,14 @@ class UserRegistrationValidator
 
             'phone' => Validator::isString()
                 ->nullifyEmpty() // Optional: an unfilled field arrives as ''
-                ->pattern('/^\+?[1-9]\d{1,14}$/', 'Please enter a valid phone number'),
+                ->pattern('/^\+?[1-9]\d{1,14}$/D', 'Please enter a valid phone number'),
 
             // Account Information
             'username' => Validator::isString()
                 ->required('Username is required')
                 ->minLength(3, 'Username must be at least 3 characters')
                 ->maxLength(30, 'Username cannot exceed 30 characters')
-                ->pattern('/^[A-Za-z0-9_]+$/', 'Username can only contain letters, numbers, and underscores')
+                ->pattern('/^[A-Za-z0-9_]+$/D', 'Username can only contain letters, numbers, and underscores')
                 ->satisfies(
                     fn($username) => $this->isUsernameUnique($username),
                     'This username is already taken'
@@ -347,7 +347,7 @@ class UserRegistrationValidator
                 'city' => Validator::isString()->maxLength(50),
                 'state' => Validator::isString()->maxLength(50),
                 'postal_code' => Validator::isString()
-                    ->pattern('/^\d{5}(-\d{4})?$/', 'Please enter a valid postal code'),
+                    ->pattern('/^\d{5}(-\d{4})?$/D', 'Please enter a valid postal code'),
                 'country' => Validator::isString()->default('US')
             ]),
 
@@ -498,7 +498,7 @@ class ProductFormValidator
 
             'slug' => Validator::isString()
                 ->required('Product slug is required')
-                ->pattern('/^[a-z0-9-]+$/', 'Slug can only contain lowercase letters, numbers, and hyphens')
+                ->pattern('/^[a-z0-9-]+$/D', 'Slug can only contain lowercase letters, numbers, and hyphens')
                 ->satisfies(
                     fn($slug) => !str_starts_with($slug, '-') && !str_ends_with($slug, '-'),
                     'Slug cannot start or end with a hyphen'
@@ -536,7 +536,7 @@ class ProductFormValidator
             // Inventory
             'sku' => Validator::isString()
                 ->required('SKU is required')
-                ->pattern('/^[A-Z0-9-]+$/', 'SKU can only contain uppercase letters, numbers, and hyphens')
+                ->pattern('/^[A-Z0-9-]+$/D', 'SKU can only contain uppercase letters, numbers, and hyphens')
                 ->satisfies(
                     fn($sku) => $this->isSkuUnique($sku),
                     'This SKU is already in use'
@@ -565,7 +565,7 @@ class ProductFormValidator
                 Validator::isString()
                     ->minLength(2, 'Tags must be at least 2 characters')
                     ->maxLength(30, 'Tags cannot exceed 30 characters')
-                    ->pattern('/^[a-z0-9-]+$/', 'Tags can only contain lowercase letters, numbers, and hyphens')
+                    ->pattern('/^[a-z0-9-]+$/D', 'Tags can only contain lowercase letters, numbers, and hyphens')
             ),
 
             // SEO
@@ -727,7 +727,7 @@ class MultiStepRegistrationValidator
 
             'phone' => Validator::isString()
                 ->required('Phone number is required')
-                ->pattern('/^\+?[1-9]\d{1,14}$/', 'Please enter a valid phone number'),
+                ->pattern('/^\+?[1-9]\d{1,14}$/D', 'Please enter a valid phone number'),
 
             'date_of_birth' => Validator::isString()
                 ->required('Date of birth is required')
@@ -753,7 +753,7 @@ class MultiStepRegistrationValidator
 
             'postal_code' => Validator::isString()
                 ->required('Postal code is required')
-                ->pattern('/^\d{5}(-\d{4})?$/', 'Please enter a valid postal code'),
+                ->pattern('/^\d{5}(-\d{4})?$/D', 'Please enter a valid postal code'),
 
             'country' => Validator::isString()
                 ->required('Country is required')
@@ -774,14 +774,14 @@ class MultiStepRegistrationValidator
             // Step 2
             'first_name' => Validator::isString()->required()->minLength(2),
             'last_name' => Validator::isString()->required()->minLength(2),
-            'phone' => Validator::isString()->required()->pattern('/^\+?[1-9]\d{1,14}$/'),
+            'phone' => Validator::isString()->required()->pattern('/^\+?[1-9]\d{1,14}$/D'),
             'date_of_birth' => Validator::isString()->required()->date(),
 
             // Step 3
             'street' => Validator::isString()->required()->minLength(5),
             'city' => Validator::isString()->required()->minLength(2),
             'state' => Validator::isString()->required(),
-            'postal_code' => Validator::isString()->required()->pattern('/^\d{5}(-\d{4})?$/'),
+            'postal_code' => Validator::isString()->required()->pattern('/^\d{5}(-\d{4})?$/D'),
             'country' => Validator::isString()->required(),
 
             // Final step
@@ -893,7 +893,7 @@ class FileUploadValidator
         $validator = Validator::isAssociative([
             'name' => Validator::isString()
                 ->required('File name is required')
-                ->pattern('/\.(jpg|jpeg|png|gif)$/i', 'Only image files are allowed'),
+                ->pattern('/\.(jpg|jpeg|png|gif)$/iD', 'Only image files are allowed'),
 
             'size' => Validator::isInt()
                 ->required('File size is required')

@@ -13,7 +13,7 @@ Single source of truth for planned and considered work. Completed work lives in 
 ## Current behavior
 
 - Optional by default (null allowed unless `required()`); form-safe coercion (empty string → null, not `0`/`false`); pipeline order guaranteed; fail-fast per field; schema validation aggregates errors across fields.
-- Type factories are strict unless coercion is enabled: `isInt()` accepts integers, `isFloat()` accepts floats and integers (PHP's own `strict_types` int-to-float widening; JSON cannot express a whole-number float), `isArray()` accepts lists, `isAssociative()` accepts non-list arrays (plus the ambiguous empty array), and `isObject()` accepts `stdClass`.
+- Type factories are strict unless coercion is enabled: `isInt()` accepts integers, `isFloat()` accepts finite floats and integers (PHP's own `strict_types` int-to-float widening, so JSON's `1` is accepted; JSON's `1.0` decodes to a float, which `isInt()`, `isBool()`, and `isString()` reject even with `coerce()`), `isArray()` accepts lists, `isAssociative()` accepts non-list arrays (plus the ambiguous empty array), and `isObject()` accepts `stdClass`.
 - Structured errors keep exact `int|string` path segments as their source of truth and derive the dotted `getPath()` view. String path filters remain convenient; segment-list filters are available when keys contain dots, are empty, or must distinguish an integer index from a numeric string key.
 - Rules skip `null`; validators used as operands (`satisfies()`, combinators, `contains()`) are pass/fail checks that never change the value; `default()` values are returned as given. These are documented as they behave today and are among the decisions listed below.
 
@@ -76,16 +76,16 @@ Codes, param names, and the JSON shape become integration contracts at 1.0. The 
 - **Why now:** cross-field rules are written against this, and `conditional()` (Phase 2) will be defined in terms of it.
 - **Recommendation:** freeze "immediate parent, raw" as the contract, since schema-level rules already provide the validated view. Decide whether `$key`/`$input` stay public parameters of `validate()`/`tryValidate()` or become an internal entry point.
 
-### 1.5 Coercion matrix
+### 1.5 Coercion matrix — decided
 
-The matrix is documented in `docs/getting-started/core-concepts.md#coercion-reference`. Coercion changed in five breaking ways in 0.17, so it is the area most recently in motion. Confirm or change each edge. Where the note says "reject", that is the fail-closed default:
+The matrix is documented in `docs/getting-started/core-concepts.md#coercion-reference`. Coercion changed in five breaking ways in 0.17, so it was the area most recently in motion. Each edge is now decided; the breaking ones land in 0.20:
 
-- `isString()->coerce()` converts `false` to `''`, which then passes `required()`. Reject booleans; a boolean reaching a string field is a mistake, not a string.
-- `isString()->coerce()` renders floats with PHP's `precision` ini setting, so the result can differ between environments.
-- `isInt()->coerce()` rejects whitespace-padded strings (`' 5'`); `isFloat()->coerce()` accepts them (`' 1.5 '`), because it defers to `is_numeric()`. Make the two agree by rejecting padded strings in both; `pipe('trim')` is not available before coercion, so callers who need it trim the raw input.
-- `isArray()->coerce()` silently drops the keys of an associative array and wraps any scalar, including `false` and `0`, into a one-item list. Confirm both are wanted, given that `isAssociative()` and `isObject()` refuse the analogous cross-shape conversions.
-- `isBool()->coerce()` accepts `true/on/1` and `false/off/0`; `yes`/`no` are rejected. Confirm the vocabulary is closed.
-- `isFloat()` accepts `NAN` and `INF`, and range rules let `INF` through `min()`. This is reachable from external input: `'1e309'` coerces to `INF`, and `json_decode('1e309')` produces `INF` before validation starts; `json_encode()` then fails on the validated output. Decide whether non-finite floats are valid floats; rejecting them by default is the stricter, safer choice.
+- **Booleans and floats in `isString()->coerce()`: rejected.** `false` became `''` and passed `required()`; a float rendered through PHP's `precision` ini setting, and its original spelling (`'1.10'`) was already lost. Only integers convert.
+- **Whitespace-padded numeric strings: rejected by both `isInt()` and `isFloat()`.** `isFloat()` used to accept `' 1.5 '` via `is_numeric()`, and `isInt()` let a trailing newline through (`"5\n"`). Loosening this later (trimming in both) is backward compatible if form users need it.
+- **Non-finite floats: rejected by `isFloat()`**, with or without `coerce()`, as `INVALID_TYPE` with `expected: float`, keeping the `expected` vocabulary closed. Both `'1e309'` under `coerce()` and `json_decode('1e309')` (which still returns `INF` before validation) are now rejected instead of validating as `INF`.
+- **`isArray()->coerce()` on keyed arrays: reindexes only arrays whose keys are all integers** (sparse form rows such as `items[0]`, `items[2]`); an array with any non-numeric string key is rejected instead of losing its keys. PHP stores numeric-string keys as integers, so a map keyed by numeric IDs still reindexes; that case is documented (use `isAssociative()`), not detected. Scalar wrapping (`'x'` → `['x']`, including `false` and `0`) is kept: it is what makes `?tag=a` and `?tag[]=a&tag[]=b` validate alike.
+- **`isBool()->coerce()` vocabulary: confirmed closed** at `true`/`on`/`1` and `false`/`off`/`0`, case-insensitive, plus the integers `1`/`0`. Floats (`1.0`, `0.0`) are no longer converted, matching `isInt()` and `isString()`, which also refuse floats. Adding `yes`/`no` later would be backward compatible.
+- **Done when:** `tests/CoercionMatrixTest.php` pins every row of the matrix, including the rejected inputs (done), and the 0.20 changelog carries the migration notes.
 
 ### 1.6 Validators as operands
 
@@ -107,7 +107,7 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 
 - **`outputKey()` collisions.** Two fields resolving to the same output key silently overwrite (later wins). Throw `InvalidArgumentException` when the schema is built.
 - **Settings vs. pipeline steps.** `filterEmpty()` and `items()` always run before the pipeline, wherever they are chained, unlike everything else in the fluent API. Confirm and keep documented, or make them ordered steps.
-- **Item paths after list preprocessing.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list. `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and an associative input reports by position instead of by key. Errors therefore cannot be mapped back to the submitted input. Keep this as documented rather than tracking original keys through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
+- **Item paths after list preprocessing.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list. `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and a sparse list (`[0 => 'a', 2 => 'bad']`) reports by position instead of by its original index. (An array with string keys never reaches item validation: `isArray()->coerce()` rejects it with `INVALID_TYPE` at the container path.) Errors therefore cannot be mapped back to the submitted input. Keep this as documented rather than tracking original keys through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
 - **Exceptions from callables.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `tryValidate()`. Confirm that "validate first, then transform" is the contract and that no callable exception is ever converted to a validation error.
 - **`tryValidate()` result.** The tuple shape `[bool, mixed, list<ValidationError>]` and the failure-case data element (the input after coercion, never partial output) become contract. Confirm both.
 - **Format rules.** `url()` accepts any scheme (`mailto:`, `javascript:`); `email()` rejects internationalized addresses; `uuid()` with `UuidVariant::Any` accepts version 6 although the enum has no `V6` case, and rejects the nil UUID and version 8. Decide what is fixed and what may track PHP's `filter_var()` behavior, and record it in the stability policy (3.2).
@@ -140,7 +140,7 @@ Write a short policy, linked from the README, stating what semantic versioning c
 ## Phase 4 — Verification
 
 - **Executable documentation.** The post-0.19 audit found examples that returned different results than their comments claimed. Extract the PHP examples from `README.md`, `docs/`, and `llms.txt` (or mirror them as tests) and run them in CI.
-- **Coercion matrix tests.** One table-driven test per validator covering every row of the matrix in 1.5, including the rejected inputs.
+- **Coercion matrix tests.** Done: `tests/CoercionMatrixTest.php` covers every row of the matrix in 1.5, including the rejected inputs.
 - **Mutation testing pilot** over coercion, the null/default/required flow, and structured path aggregation before freezing their behavior.
 - **Consumer-side static analysis.** PHPStan runs on `src` only. Add a small consumer fixture (fluent chains, subclass helpers, result handling) analysed at max level, so the typing experience integrators get is checked rather than assumed.
 - **PHP matrix.** CI already covers PHP 8.3–8.5; keep it green through the release candidate, with particular attention to 1.7. (A lowest-dependency job is unnecessary: the runtime depends only on PHP and `mbstring`.)

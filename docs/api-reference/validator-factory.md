@@ -90,8 +90,8 @@ $percentageValidator = Validator::isFloat()->min(0.0)->max(100.0);
 
 Floats and integers are accepted — integers widen to float, matching PHP's `strict_types` widening
 rule, as long as the integer is within +/-2^53 (beyond that, not every integer has an exact float
-representation, so it's rejected instead of silently losing precision). Use `coerce()` to
-additionally accept numeric strings.
+representation, so it's rejected instead of silently losing precision). `NAN`, `INF`, and `-INF`
+are rejected. Use `coerce()` to additionally accept numeric strings without surrounding whitespace.
 
 **See Also:** [Numeric Validation Guide](../guides/numeric-validation.md)
 
@@ -217,7 +217,7 @@ $result = $coercingValidator->validate('1'); // Returns: true (bool)
 $result = $coercingValidator->validate('false'); // Returns: false (bool)
 ```
 
-With `coerce()`, a **scalar** value is converted when its string form is, case-insensitively, `true` / `on` / `1` (to `true`) or `false` / `off` / `0` (to `false`). That includes the numbers `1` and `0`. An empty string becomes `null`. Anything else (`'yes'`, `2`, arrays, objects) is left as-is and fails boolean type validation with `ValidationException`.
+With `coerce()`, a string is converted when it is, case-insensitively, `true` / `on` / `1` (to `true`) or `false` / `off` / `0` (to `false`). The integers `1` and `0` convert the same way; floats are never converted. An empty string becomes `null`. Anything else (`'yes'`, `2`, arrays, objects) is left as-is and fails boolean type validation with `ValidationException`.
 
 **Returns:** `BoolValidator` instance with boolean-specific validation methods.
 
@@ -264,7 +264,7 @@ Creates a validator that passes if ANY of the provided validators pass. Perfect 
 $flexibleId = Validator::anyOf([
     Validator::isInt()->positive(),
     Validator::isString()->uuid(),
-    Validator::isString()->pattern('/^[A-Z]{3}-\d{4}$/')
+    Validator::isString()->pattern('/^[A-Z]{3}-\d{4}$/D')
 ]);
 
 $result1 = $flexibleId->validate(123); // Valid (positive int)
@@ -299,7 +299,7 @@ Creates a validator that passes if ALL of the provided validators pass. Useful f
 $strictString = Validator::allOf([
     Validator::isString()->minLength(5),
     Validator::isString()->maxLength(20),
-    Validator::isString()->pattern('/^[A-Za-z]+$/'),
+    Validator::isString()->pattern('/^[A-Za-z]+$/D'),
     Validator::isString()->satisfies(
         fn($value) => !in_array(strtolower($value), ['admin', 'root']),
         'Cannot be reserved word'
@@ -417,7 +417,7 @@ $orderValidator = Validator::isAssociative([
     'customer' => Validator::isAssociative([
         'name' => Validator::isString()->required()->minLength(2),
         'email' => Validator::isString()->email()->required(),
-        'phone' => Validator::isString()->pattern('/^\+?[1-9]\d{1,14}$/')
+        'phone' => Validator::isString()->pattern('/^\+?[1-9]\d{1,14}$/D')
     ])->required(),
     'items' => Validator::isArray()->items(
         Validator::isAssociative([
@@ -440,7 +440,7 @@ $complexValidator = Validator::isString()
     ->required()
     ->minLength(8)
     ->maxLength(100)
-    ->pattern('/^[A-Za-z0-9]+$/')
+    ->pattern('/^[A-Za-z0-9]+$/D')
     ->satisfies(
         fn($value) => !in_array(strtolower($value), ['password', '123456']),
         'Value cannot be a common weak password'
@@ -781,7 +781,8 @@ $strictString = Validator::isString(); // No coerce() call
 Integer coercion does not truncate decimal strings. Integers widen to float without `coerce()`; float
 coercion is only required for numeric string input. `isAssociative()` and `isObject()` convert only
 between each other's shapes, while `isArray()->coerce()` also wraps a scalar into a one-item list and
-drops the keys of an associative array. The full table is in
+reindexes an array with only integer keys (an array with string keys is rejected). `isString()->coerce()`
+converts integers only. The full reference is in
 [Core Concepts - Coercion Reference](../getting-started/core-concepts.md#coercion-reference).
 
 ---

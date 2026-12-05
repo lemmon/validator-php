@@ -146,17 +146,20 @@ constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or messag
 
 `INVALID_TYPE` reports these `expected` values:
 
-| `expected`          | Emitted by                                                                     |
-| ------------------- | ------------------------------------------------------------------------------ |
-| `string`            | `isString()`                                                                   |
-| `int`               | `isInt()`                                                                      |
-| `float`             | `isFloat()` (including an integer too large to widen without losing precision) |
-| `bool`              | `isBool()`                                                                     |
-| `array`             | `isArray()` given a non-array                                                  |
-| `indexed_array`     | `isArray()` given an array that is not a list                                  |
-| `associative_array` | `isAssociative()`                                                              |
-| `stdClass`          | `isObject()`                                                                   |
-| a class name        | `isInstance()`                                                                 |
+| `expected`          | Emitted by                                    |
+| ------------------- | --------------------------------------------- |
+| `string`            | `isString()`                                  |
+| `int`               | `isInt()`                                     |
+| `float`             | `isFloat()`, see below                        |
+| `bool`              | `isBool()`                                    |
+| `array`             | `isArray()` given a non-array                 |
+| `indexed_array`     | `isArray()` given an array that is not a list |
+| `associative_array` | `isAssociative()`                             |
+| `stdClass`          | `isObject()`                                  |
+| a class name        | `isInstance()`                                |
+
+`isFloat()` also reports `expected: float` for `NAN`, `INF`, `-INF`, and an integer too large to
+widen without losing precision.
 
 `CONST` and `IN` treat an integer and a float of the same numeric value as equal, so
 `Validator::isFloat()->in([1, 2])` accepts `2.0`.
@@ -513,7 +516,7 @@ class FormValidator
             'username' => Validator::isString()
                 ->required('Username is required')
                 ->minLength(3, 'Username must be at least 3 characters')
-                ->pattern('/^[a-zA-Z0-9_]+$/', 'Username can only contain letters, numbers, and underscores'),
+                ->pattern('/^[a-zA-Z0-9_]+$/D', 'Username can only contain letters, numbers, and underscores'),
 
             'email' => Validator::isString()
                 ->required('Email is required')
