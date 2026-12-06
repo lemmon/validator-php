@@ -242,7 +242,8 @@ $result = Validator::isAssociative([
 ```
 
 A pipeline step on a schema validator receives the validated output, so it only sees keys the
-schema declares (or all keys with `passthrough()`).
+schema declares (with `passthrough()`, undeclared keys too, except ones named like a schema
+output key; see [Passthrough](../guides/object-validation.md#passthrough-undeclared-keys)).
 
 ### Integration with External Libraries
 

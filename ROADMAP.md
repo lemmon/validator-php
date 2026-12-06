@@ -97,20 +97,22 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 
 - **Today:** every rule is called with three arguments. PHP's built-in functions reject surplus arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`, while `pipe('trim')` works because transformations pass one argument. Separately, a rule that receives a value of the wrong type is detected by inspecting the `TypeError` stack trace and message text.
 - **Recommendation:** keep the restriction; it is documented, the failure is loud and immediate, and wrapping a built-in in a closure is one line. Arity detection would add reflection for a convenience. Do add tests that pin the existing `TypeError` detection on every supported PHP version, since it depends on engine message wording.
+- **Decide with 1.1:** after a type-changing `transform()`, a typed `satisfies()` callable reports `INVALID_TYPE` while a typed `pipe()` callable in the same position throws `TypeError` out of `tryValidate()`. Both are the same question (is a wrong type at a callable boundary a validation failure or a developer error?), so settle them together, before 0.20 if either answer is breaking. (The detection now also requires the message to name the rule itself, so a bad argument to an opcode-compiled call such as `\count()` inside the rule body propagates instead of reading as a mismatch.)
 
 ### 1.8 `default()` semantics
 
 - **Today:** a default is returned exactly as given — not coerced, validated, or piped. On a schema validator `->default([])` yields `[]`, not the nested fields' defaults. A default also replaces an explicit `null`, not only a missing key.
 - **Recommendation:** confirm "returned as given" and close the item. Cascading nested defaults can be added later as a separate, additive method if a real config needs it; it does not require changing `default()`.
 
-### 1.9 Smaller contract points
+### 1.9 Smaller contract points — decided
 
-- **`outputKey()` collisions.** Two fields resolving to the same output key silently overwrite (later wins). Throw `InvalidArgumentException` when the schema is built.
-- **Settings vs. pipeline steps.** `filterEmpty()` and `items()` always run before the pipeline, wherever they are chained, unlike everything else in the fluent API. Confirm and keep documented, or make them ordered steps.
-- **Item paths after list preprocessing.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list. `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and a sparse list (`[0 => 'a', 2 => 'bad']`) reports by position instead of by its original index. (An array with string keys never reaches item validation: `isArray()->coerce()` rejects it with `INVALID_TYPE` at the container path.) Errors therefore cannot be mapped back to the submitted input. Keep this as documented rather than tracking original keys through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
-- **Exceptions from callables.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `tryValidate()`. Confirm that "validate first, then transform" is the contract and that no callable exception is ever converted to a validation error.
-- **`tryValidate()` result.** The tuple shape `[bool, mixed, list<ValidationError>]` and the failure-case data element (the input after coercion, never partial output) become contract. Confirm both.
-- **Format rules.** `url()` accepts any scheme (`mailto:`, `javascript:`); `email()` rejects internationalized addresses; `uuid()` with `UuidVariant::Any` accepts version 6 although the enum has no `V6` case, and rejects the nil UUID and version 8. Decide what is fixed and what may track PHP's `filter_var()` behavior, and record it in the stability policy (3.2).
+- **`outputKey()` collisions: rejected.** Two fields resolving to the same output key (including an `outputKey()` that names another field's input key) throw `InvalidArgumentException` when the schema is built. The check is complete at construction, because the schema holds its own clones of the field validators. The same slot is also closed at runtime: `passthrough()` never copies an input key that names a schema output key, even when that field is absent. Both land in 0.20.
+- **Settings vs. pipeline steps: confirmed.** `filterEmpty()` and `items()` always run before the pipeline, wherever they are chained. Making them ordered steps would add a second ordering model for no realistic gain.
+- **Item paths after list preprocessing: confirmed.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list: `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and a sparse list (`[0 => 'a', 2 => 'bad']`) reports by position. Original keys are not tracked through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
+- **Exceptions from callables: confirmed.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `validate()` and `tryValidate()`; it is never converted to a validation error. A `ValidationException` thrown by a callable (for example a nested `validate()`) is a validation failure. The one deliberate exception is a `TypeError` from a typed rule's own first parameter, reported as `INVALID_TYPE`; how that case is detected, and whether `pipe()` should treat it the same way, belongs to 1.7 and 1.1.
+- **`tryValidate()` result: confirmed.** `[true, output, []]` on success; on failure `[false, data, errors]`, where data is the input after the validator's own coercion, never partial output.
+- **Format rules: confirmed.** `email()`, `url()`, `ip()`, `hostname()`, and `domain()` delegate to `filter_var()` and track PHP's behavior (not covered by semantic versioning, see 3.2); `url()` accepting any scheme is documented with a scheme-check example. Rules built on the library's own patterns (`uuid()`, `time()`, `hex()`, `base64()`) are covered: `UuidVariant::Any` accepts versions 1–7 and rejects the nil UUID, the max UUID, and version 8. Accepting those later is a loosening and stays backward compatible.
+- **Done when:** each point is pinned by a test (done) and the 0.20 changelog carries the `outputKey()` migration note (done).
 
 ## Phase 2 — Features that stress the internals
 
@@ -135,7 +137,7 @@ Minimum before 1.0: `partial()` and `conditional()` at least as working prototyp
 Write a short policy, linked from the README, stating what semantic versioning covers:
 
 - **Covered:** public classes and method signatures; error codes, param names, and the JSON error shape; the coercion matrix; pipeline ordering; null handling.
-- **Not covered:** message wording; `@internal` types and protected members; the `ValidationException` message format; exact acceptance of format rules that delegate to PHP (`email()`, `url()`, `hostname()`), which may shift with PHP itself.
+- **Not covered:** message wording; `@internal` types and protected members; the `ValidationException` message format; exact acceptance of format rules that delegate to PHP (`email()`, `url()`, `ip()`, `hostname()`, `domain()`), which may shift with PHP itself.
 
 ## Phase 4 — Verification
 

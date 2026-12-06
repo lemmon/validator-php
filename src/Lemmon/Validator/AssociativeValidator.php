@@ -8,15 +8,22 @@ class AssociativeValidator extends FieldValidator
 {
     use SchemaValidatorOptionsTrait;
 
+    /** @var array<string, FieldValidator> */
+    private array $schema = [];
+
     /**
      * @param array<string, FieldValidator> $schema
+     * @throws \InvalidArgumentException When two fields resolve to the same output key
      */
-    public function __construct(
-        private array $schema,
-    ) {
-        foreach ($this->schema as $key => $validator) {
+    public function __construct(array $schema)
+    {
+        // Build a fresh array instead of writing into the given one: an entry passed by
+        // reference (&$field) stays shared when the array is copied, so assigning the clone
+        // through it would hand the caller the schema's own validator.
+        foreach ($schema as $key => $validator) {
             $this->schema[$key] = $validator->clone();
         }
+        $this->indexOutputKeys();
     }
 
     /**
@@ -100,7 +107,7 @@ class AssociativeValidator extends FieldValidator
 
         if ($this->passthrough) {
             foreach ($value as $inputKey => $rawValue) {
-                if (\array_key_exists($inputKey, $this->schema) || \array_key_exists($inputKey, $data)) {
+                if (\array_key_exists($inputKey, $this->schema) || \array_key_exists($inputKey, $this->outputKeys)) {
                     continue;
                 }
                 $data[$inputKey] = $rawValue;

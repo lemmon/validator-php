@@ -5,7 +5,10 @@ declare(strict_types=1);
 use Lemmon\Tests\Fixtures\ColorEnum;
 use Lemmon\Tests\Fixtures\PriorityEnum;
 use Lemmon\Tests\Fixtures\StatusEnum;
+use Lemmon\Validator\AssociativeValidator;
 use Lemmon\Validator\FieldValidator;
+use Lemmon\Validator\StringValidator;
+use Lemmon\Validator\ValidationCode;
 use Lemmon\Validator\ValidationException;
 use Lemmon\Validator\Validator;
 
@@ -972,4 +975,98 @@ it('should apply default from transform with skipNull false then pass required',
         ->required();
 
     expect($validator->validate(null))->toBe('from-transform');
+});
+
+dataset('callables that throw a non-validation exception', [
+    'transform()' => [fn() => Validator::isString()->transform(fn(string $v) => throw new \RuntimeException('boom'))],
+    'pipe()' => [fn() => Validator::isString()->pipe('trim', fn(string $v) => throw new \RuntimeException('boom'))],
+    'satisfies()' => [fn() => Validator::isString()->satisfies(fn(string $v) => throw new \RuntimeException('boom'))],
+    'a schema field' => [
+        fn() => Validator::isAssociative([
+            'name' => Validator::isString()->transform(fn(string $v) => throw new \RuntimeException('boom')),
+        ]),
+    ],
+]);
+
+it('should let a non-validation exception from a callable propagate out of tryValidate()', function (
+    FieldValidator $validator,
+) {
+    $input = $validator instanceof AssociativeValidator ? ['name' => 'x'] : 'x';
+
+    expect(fn() => $validator->tryValidate($input))->toThrow(\RuntimeException::class, 'boom');
+})->with('callables that throw a non-validation exception');
+
+it('should report a ValidationException thrown by a callable as a validation failure', function () {
+    $validator = Validator::isString()->transform(fn(string $v) => Validator::isInt()->coerce()->validate($v));
+
+    expect($validator->validate('5'))->toBe(5);
+
+    [$valid, $data, $errors] = $validator->tryValidate('five');
+
+    expect($valid)->toBeFalse();
+    expect($data)->toBe('five');
+    expect($errors)->toHaveCount(1);
+    expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
+});
+
+it('should return [true, output, []] from a successful tryValidate()', function () {
+    $validator = Validator::isInt()
+        ->coerce()
+        ->transform(fn(int $v) => $v * 10);
+
+    expect($validator->tryValidate('5'))->toBe([true, 50, []]);
+});
+
+it('should return the coerced input, never partial output, as the data of a failed tryValidate()', function () {
+    $schema = Validator::isAssociative([
+        'n' => Validator::isInt()
+            ->coerce()
+            ->transform(fn(int $v) => $v * 10),
+        's' => Validator::isString()->required(),
+    ])->coerce();
+
+    [$valid, $data, $errors] = $schema->tryValidate((object) ['n' => '5']);
+
+    expect($valid)->toBeFalse();
+    // The schema's own coercion (stdClass to array) applies; field coercion, transforms, and
+    // the valid field's output do not.
+    expect($data)->toBe(['n' => '5']);
+    expect($errors)->toHaveCount(1);
+    expect($errors[0]->getPath())->toBe('s');
+});
+
+it(
+    'should let a TypeError from an opcode-compiled call inside a satisfies() rule escape, instead of reporting it as INVALID_TYPE',
+    function () {
+        // \count() compiles to an opcode and pushes no stack frame of its own, so only the
+        // message (naming count(), not the rule) tells this bug apart from a mismatch on the rule.
+        $validator = Validator::isString()->satisfies(fn($v) => \count($v) > 2);
+
+        expect(fn() => $validator->tryValidate('abc'))->toThrow(\TypeError::class, 'count(): Argument #1');
+    },
+);
+
+it('should report INVALID_TYPE for a typed rule declared in an anonymous class', function () {
+    $invokable = new class {
+        public function __invoke(int $value): bool
+        {
+            return true;
+        }
+    };
+    $subclass = new class extends StringValidator {
+        public function slug(): static
+        {
+            return $this->satisfies(static fn(string $s): bool => true);
+        }
+    };
+
+    foreach ([
+        Validator::isString()->satisfies($invokable),
+        $subclass->transform(fn(string $s) => 5)->slug(),
+    ] as $validator) {
+        [$valid, , $errors] = $validator->tryValidate('abc');
+
+        expect($valid)->toBeFalse();
+        expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
+    }
 });

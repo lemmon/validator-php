@@ -836,7 +836,7 @@ $result = $schema->validate(['service_id' => '550e8400-e29b-41d4-a716-4466554400
 
 - `$key`: The key to use in the output structure
 
-If two fields of one schema resolve to the same output key, the one declared later silently overwrites the earlier one. Keep output keys unique.
+Output keys must be unique within a schema: if two fields resolve to the same output key (two `outputKey()` targets, or an `outputKey()` that names another field's input key), `Validator::isAssociative()` and `Validator::isObject()` throw `InvalidArgumentException` when the schema is built.
 
 **Returns:** Same validator instance for method chaining.
 

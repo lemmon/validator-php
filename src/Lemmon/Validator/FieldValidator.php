@@ -449,6 +449,11 @@ abstract class FieldValidator
      * from a $value mismatch: it names the argument by its call-site position, so only "Argument
      * #1" (mixed $value, always the first argument invokeRule passes) counts -- "Argument #2"/
      * "#3" ($key/$input) and "Return value" are both left to propagate.
+     *
+     * The message must also name the rule itself (the trace's first frame). A call PHP compiles
+     * to an opcode (`\count()`, `\strlen()`, and others when written fully qualified) pushes no
+     * frame of its own, so a bad argument to it inside the rule body has the same trace shape
+     * as a direct mismatch; only its message differs, naming `count()` instead of the rule.
      */
     private static function isRuleArgumentMismatch(\TypeError $e): bool
     {
@@ -466,7 +471,18 @@ abstract class FieldValidator
             return false;
         }
 
-        return str_contains($e->getMessage(), 'Argument #1 (') && str_contains($e->getMessage(), 'must be of type');
+        $ruleFrame = $e->getTrace()[0];
+        $ruleName = \array_key_exists('class', $ruleFrame)
+            ? $ruleFrame['class'] . '::' . $ruleFrame['function']
+            : $ruleFrame['function'];
+        // An anonymous class's name contains a NUL byte ("class@anonymous\0/path.php:6$0"), and
+        // PHP's message stops at it, dropping the method part too ("class@anonymous(): ...").
+        $ruleName = explode("\0", $ruleName, 2)[0];
+
+        return (
+            str_starts_with($e->getMessage(), $ruleName . '(): Argument #1 (')
+            && str_contains($e->getMessage(), 'must be of type')
+        );
     }
 
     /**

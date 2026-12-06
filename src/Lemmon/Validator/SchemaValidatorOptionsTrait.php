@@ -7,7 +7,9 @@ namespace Lemmon\Validator;
 /**
  * Shared options and helpers for {@see AssociativeValidator} and {@see ObjectValidator}.
  *
- * Expects the using class to define a private `array<string, FieldValidator> $schema`.
+ * Expects the using class to define a private `array<string, FieldValidator> $schema` and to call
+ * {@see indexOutputKeys()} from its constructor once the schema is set; without that call,
+ * duplicate output keys go undetected and {@see passthrough()} can fill a field's output slot.
  */
 trait SchemaValidatorOptionsTrait
 {
@@ -18,6 +20,14 @@ trait SchemaValidatorOptionsTrait
     private bool $strict = false;
 
     private ?string $strictMessage = null;
+
+    /**
+     * Every output key the schema's fields resolve to, as keys; set once by
+     * {@see indexOutputKeys()}.
+     *
+     * @var array<array-key, true>
+     */
+    private array $outputKeys = [];
 
     /**
      * Recursively enable coercion on every schema field. Nested schema and array validators
@@ -47,8 +57,10 @@ trait SchemaValidatorOptionsTrait
     /**
      * Preserve input members that are not declared in the schema, without validating them.
      *
-     * Schema fields are still validated. Output members already set from the schema (including
-     * via {@see FieldValidator::outputKey()}) are not overwritten by passthrough values.
+     * Schema fields are still validated. An input member whose name is one of the schema's output
+     * keys (a field's input key, or its {@see FieldValidator::outputKey()} target) is never copied,
+     * even when that field is absent: that output slot belongs to the schema, and a passthrough
+     * value there would arrive unvalidated where a validated one is expected.
      *
      * Mutually exclusive with {@see strict()}; the last call wins.
      */
@@ -114,6 +126,38 @@ trait SchemaValidatorOptionsTrait
         }
 
         return $errors;
+    }
+
+    /**
+     * Records the schema's output keys for {@see passthrough()} and rejects a schema in which
+     * two fields resolve to the same output key (a field's
+     * {@see FieldValidator::outputKey()}, or its input key when none is set); the later field
+     * would otherwise silently overwrite the earlier one.
+     *
+     * Runs once, from the constructor: the schema holds its own clones of the field validators,
+     * so an outputKey() call on the original validator afterwards cannot reach it.
+     *
+     * Keys are compared as strings: PHP stores a numeric-string array key as an integer, and
+     * stdClass property names are always strings, so `2` and `'2'` name the same output member.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function indexOutputKeys(): void
+    {
+        $seen = [];
+        foreach ($this->schema as $fieldKey => $validator) {
+            $outputKey = $validator->outputKey ?? (string) $fieldKey;
+            if (\array_key_exists($outputKey, $seen)) {
+                throw new \InvalidArgumentException(sprintf(
+                    "Fields '%s' and '%s' both resolve to the output key '%s'",
+                    $seen[$outputKey],
+                    $fieldKey,
+                    $outputKey,
+                ));
+            }
+            $seen[$outputKey] = (string) $fieldKey;
+        }
+        $this->outputKeys = array_fill_keys(array_keys($seen), true);
     }
 
     /**

@@ -671,3 +671,83 @@ it('should snapshot schema validators so later mutations do not leak', function 
     $result = $schema->validate(['n' => 50]);
     expect($result)->toBe(['n' => 50]);
 });
+
+dataset('colliding output keys', [
+    'two outputKey() targets' => [
+        fn() => ['a' => Validator::isString()->outputKey('x'), 'b' => Validator::isString()->outputKey('x')],
+        "Fields 'a' and 'b' both resolve to the output key 'x'",
+    ],
+    "outputKey() onto another field's input key" => [
+        fn() => ['a' => Validator::isString(), 'b' => Validator::isString()->outputKey('a')],
+        "Fields 'a' and 'b' both resolve to the output key 'a'",
+    ],
+    'numeric field key and numeric-string outputKey()' => [
+        fn() => [2 => Validator::isString(), 'b' => Validator::isString()->outputKey('2')],
+        "Fields '2' and 'b' both resolve to the output key '2'",
+    ],
+]);
+
+it('should reject a schema in which two fields resolve to the same output key', function (
+    array $fields,
+    string $message,
+) {
+    expect(fn() => Validator::isAssociative($fields))->toThrow(\InvalidArgumentException::class, $message);
+    expect(fn() => Validator::isObject($fields))->toThrow(\InvalidArgumentException::class, $message);
+})->with('colliding output keys');
+
+it('should accept output keys that swap or repeat a field\'s own key', function () {
+    $fields = [
+        'a' => Validator::isString()->outputKey('b'),
+        'b' => Validator::isString()->outputKey('a'),
+        'c' => Validator::isString()->outputKey('c'),
+    ];
+
+    expect(Validator::isAssociative($fields)->validate(['a' => '1', 'b' => '2', 'c' => '3']))->toBe([
+        'b' => '1',
+        'a' => '2',
+        'c' => '3',
+    ]);
+    expect(Validator::isObject($fields)->validate((object) ['a' => '1', 'b' => '2', 'c' => '3']))->toEqual(
+        (object) ['b' => '1', 'a' => '2', 'c' => '3'],
+    );
+});
+
+it('should not let outputKey() on a field validator reach a schema already built from it', function () {
+    $field = Validator::isString();
+    $schema = Validator::isAssociative(['a' => $field, 'b' => Validator::isString()]);
+
+    $field->outputKey('b');
+
+    expect($schema->validate(['a' => '1', 'b' => '2']))->toBe(['a' => '1', 'b' => '2']);
+});
+
+it('should not let a schema entry passed by reference reach the built schema', function () {
+    $field = Validator::isString();
+    $associative = Validator::isAssociative(['a' => &$field, 'b' => Validator::isString()]);
+    $object = Validator::isObject(['a' => &$field, 'b' => Validator::isString()]);
+
+    $field->outputKey('b');
+
+    expect($associative->validate(['a' => '1', 'b' => '2']))->toBe(['a' => '1', 'b' => '2']);
+    expect($object->validate((object) ['a' => '1', 'b' => '2']))->toEqual((object) ['a' => '1', 'b' => '2']);
+});
+
+it('should not pass through an input key that names an absent field\'s output key', function () {
+    $fields = ['service_id' => Validator::isString()->uuid()->outputKey('service')];
+
+    expect(Validator::isAssociative($fields)
+        ->passthrough()
+        ->validate([
+            'service' => 'not-a-uuid',
+            'x' => 1,
+        ]))->toBe([
+        'x' => 1,
+    ]);
+    expect(
+        Validator::isObject($fields)
+            ->passthrough()
+            ->validate((object) ['service' => 'not-a-uuid', 'x' => 1]),
+    )->toEqual(
+        (object) ['x' => 1],
+    );
+});

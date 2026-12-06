@@ -11,6 +11,7 @@ class Validator
      *
      * @param array<string, FieldValidator> $schema The schema definition.
      * @return AssociativeValidator
+     * @throws \InvalidArgumentException When two fields resolve to the same output key
      */
     public static function isAssociative(array $schema = []): AssociativeValidator
     {
@@ -22,6 +23,7 @@ class Validator
      *
      * @param array<string, FieldValidator> $schema The schema definition.
      * @return ObjectValidator
+     * @throws \InvalidArgumentException When two fields resolve to the same output key
      */
     public static function isObject(array $schema = []): ObjectValidator
     {

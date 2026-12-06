@@ -685,3 +685,25 @@ it('should snapshot item validator on assignment so later mutations do not leak'
     $result = $arrayValidator->validate([50]);
     expect($result)->toBe([50]);
 });
+
+it('should run items() and filterEmpty() before the pipeline wherever they are chained', function () {
+    $validator = Validator::isArray()
+        ->pipe(fn(array $list) => array_map(fn(string $s) => $s . 'x', $list))
+        ->items(Validator::isString()->pipe('strtoupper'))
+        ->filterEmpty();
+
+    // Settings first: ['a', '', 'b'] -> filtered ['a', 'b'] -> items ['A', 'B'] -> pipe.
+    // items() after the pipe would give ['AX', 'BX']; full chain order ['AX', 'X', 'BX'].
+    expect($validator->validate(['a', '', 'b']))->toBe(['Ax', 'Bx']);
+});
+
+it('should report item errors by position in the list filterEmpty() leaves', function () {
+    [$valid, , $errors] = Validator::isArray()
+        ->filterEmpty()
+        ->items(Validator::isInt())
+        ->tryValidate(['', 'bad']);
+
+    expect($valid)->toBeFalse();
+    expect($errors)->toHaveCount(1);
+    expect($errors[0]->getSegments())->toBe([0]);
+});

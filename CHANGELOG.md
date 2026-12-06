@@ -22,8 +22,8 @@ All notable changes to this project will be documented in this file.
   - `default()` values are returned as given and are not run through a nested schema
   - built-in function names cannot be used directly as `satisfies()` rules (`ArgumentCountError`)
 - Added a coercion reference (accepted input and conversions per validator), the complete
-  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme, item
-  error paths after `filterEmpty()`, and duplicate `outputKey()` targets
+  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme and on
+  item error paths after `filterEmpty()`
 - Replaced the subclassing guide with a factory-function pattern plus a narrowly scoped subclass
   example that uses the public API only; removed the non-functional async example
 - Rewrote `ROADMAP.md` as a phased path to v1.0 with explicit exit criteria
@@ -56,6 +56,13 @@ All notable changes to this project will be documented in this file.
   keys are stored by PHP as integers, so a map keyed by numeric IDs is still reindexed; validate
   such maps with `isAssociative()`. If you relied on
   flattening a map, pass `array_values($input)` explicitly
+- **BREAKING:** `Validator::isAssociative()` and `Validator::isObject()` now throw
+  `InvalidArgumentException` when two fields resolve to the same output key (two `outputKey()`
+  targets, or an `outputKey()` that names another field's input key). The later field used to
+  overwrite the earlier one silently. Give each field a distinct output key
+- **BREAKING:** `passthrough()` no longer copies an input key that names one of the schema's output
+  keys. With `'service_id' => ...->outputKey('service')`, an input `service` was copied unvalidated
+  into the `service` slot whenever `service_id` was absent; it is now dropped
 - Updated the Composer and npm development dependencies (Mago 1.64, PHPStan 2.4, Pest 4.7,
   Prettier 3.10, lint-staged 17.6) and raised their constraint floors to the tested minors;
   updated the CI workflow to `actions/checkout` v7, `actions/setup-node` v7, and `actions/cache` v6
@@ -64,6 +71,13 @@ All notable changes to this project will be documented in this file.
 
 - `uuid()`, `time()`, `hex()`, and `base64()` no longer accept a value with a trailing newline
   (`"ff\n"`); their patterns let `$` match before a final newline
+- A `TypeError` from a bug inside a `satisfies()` rule is no longer reported as `INVALID_TYPE` when
+  the failing call compiles to an opcode, such as a fully qualified `\count()` or `\strlen()`. Such
+  calls push no stack frame, so they looked like a type mismatch on the rule itself; the error now
+  propagates like any other bug in a rule
+- `Validator::isObject()->coerce()->passthrough()` no longer crashes with an uncaught `Error` when
+  an undeclared input key starts with a NUL byte (possible in decoded JSON such as
+  `{"\u0000x": 1}`); such a key cannot be a property name and is dropped
 
 ## [0.19.0] - 2026-11-15
 

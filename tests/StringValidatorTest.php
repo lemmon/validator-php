@@ -474,3 +474,19 @@ it('should reject a trailing newline in pattern-based format rules', function (C
     'base64 url-safe' => [fn() => Validator::isString()->base64(Base64Variant::UrlSafe), 'abcd'],
     'base64 any' => [fn() => Validator::isString()->base64(Base64Variant::Any), 'abcd'],
 ]);
+
+it('should accept UUID versions 1 through 7 with UuidVariant::Any', function (int $version) {
+    $uuid = "550e8400-e29b-{$version}1d4-a716-446655440000";
+
+    expect(Validator::isString()->uuid()->validate($uuid))->toBe($uuid);
+})->with([1, 2, 3, 4, 5, 6, 7]);
+
+it('should reject the nil UUID, the max UUID, and version 8 with UuidVariant::Any', function (string $uuid) {
+    [$valid] = Validator::isString()->uuid()->tryValidate($uuid);
+
+    expect($valid)->toBeFalse();
+})->with([
+    'nil' => '00000000-0000-0000-0000-000000000000',
+    'max' => 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    'version 8' => '550e8400-e29b-81d4-a716-446655440000',
+]);

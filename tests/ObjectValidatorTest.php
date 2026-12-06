@@ -432,3 +432,11 @@ it('should snapshot schema validators so later mutations do not leak', function 
     $result = $schema->validate((object) ['n' => 50]);
     expect($result->n)->toBe(50);
 });
+
+it('should drop an undeclared key starting with a NUL byte under passthrough() instead of crashing', function () {
+    $input = json_decode('{"\u0000abc":1,"name":"x"}', true);
+
+    $result = Validator::isObject(['name' => Validator::isString()])->coerce()->passthrough()->validate($input);
+
+    expect($result)->toEqual((object) ['name' => 'x']);
+});

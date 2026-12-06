@@ -179,9 +179,10 @@ $schema = Validator::isAssociative([
 ]);
 ```
 
-Works with both `Validator::isAssociative()` and `Validator::isObject()`. Keep output keys unique:
-if two fields resolve to the same output key, the field declared later silently overwrites the
-earlier one. Error paths always use the input key (`service_id`), not the output key.
+Works with both `Validator::isAssociative()` and `Validator::isObject()`. Output keys must be
+unique: if two fields resolve to the same output key (including an `outputKey()` that names another
+field's input key), building the schema throws `InvalidArgumentException`. Swapping two keys is
+fine. Error paths always use the input key (`service_id`), not the output key.
 
 ### Field Inclusion Behavior
 
@@ -225,7 +226,7 @@ This behavior ensures that:
 
 ### Passthrough (undeclared keys)
 
-Call `passthrough()` on a schema-backed `Validator::isAssociative()` or `Validator::isObject()` to **copy input keys that are not declared in the schema** onto the validated output **without validating them**. Declared fields are still run through their validators. Values already written from the schema (including keys produced by `outputKey()`) are **not** overwritten by passthrough.
+Call `passthrough()` on a schema-backed `Validator::isAssociative()` or `Validator::isObject()` to **copy input keys that are not declared in the schema** onto the validated output **without validating them**. Declared fields are still run through their validators. An input key that names one of the schema's output keys (a field's input key, or an `outputKey()` target) is **never** copied, even when that field is absent: with `'service_id' => Validator::isString()->uuid()->outputKey('service')`, an input `service` is dropped rather than arriving unvalidated where a validated UUID is expected.
 
 Passthrough runs only after all schema fields validate successfully. Copied values are shallow: nested arrays or objects are not recursively validated.
 
