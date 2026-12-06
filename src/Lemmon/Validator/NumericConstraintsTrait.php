@@ -232,7 +232,10 @@ trait NumericConstraintsTrait
             throw new \InvalidArgumentException('Minimum cannot be greater than maximum for clamp');
         }
 
-        return $this->pipe(static function ($value) use ($min, $max) {
+        // Typed like the other numeric rules: after a transform() that changed the type, a
+        // non-number is a schema bug (TypeError), not something to compare loosely. A float
+        // clamped to an int bound comes back as a float through pipe().
+        return $this->pipe(static function (int|float $value) use ($min, $max): int|float {
             if ($value < $min) {
                 return $min;
             }

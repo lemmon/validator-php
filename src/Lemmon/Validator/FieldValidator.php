@@ -309,7 +309,7 @@ abstract class FieldValidator
                     continue;
                 }
 
-                if (!$validation($value, $key, $input)) {
+                if (!self::callRule($validation, $value, $key, $input)) {
                     return false;
                 }
             }
@@ -333,7 +333,7 @@ abstract class FieldValidator
                     continue;
                 }
 
-                if ($validation($value, $key, $input)) {
+                if (self::callRule($validation, $value, $key, $input)) {
                     return true;
                 }
             }
@@ -357,13 +357,24 @@ abstract class FieldValidator
                     continue;
                 }
 
-                if ($validation($value, $key, $input)) {
+                if (self::callRule($validation, $value, $key, $input)) {
                     return false;
                 }
             }
 
             return true;
         };
+    }
+
+    /**
+     * Calls a rule callable with copies of its arguments: parameters here are by value, so a rule
+     * declared by reference (fn(float &$n)) cannot change the value the step returns or the value
+     * the next callable of satisfiesAll()/Any()/None() sees, not even through PHP's int-to-float
+     * widening.
+     */
+    private static function callRule(callable $rule, mixed $value, string $key, mixed $input): bool
+    {
+        return (bool) $rule($value, $key, $input);
     }
 
     /**
@@ -378,35 +389,15 @@ abstract class FieldValidator
         string $code = ValidationCode::CUSTOM,
         array $params = [],
     ): \Closure {
-        return static function (
-            mixed $value,
-            ?PipelineContext $context = null,
-            string $key = '',
-            mixed $input = null,
-        ) use ($rule, $message, $code, $params) {
-            // Built-in rules declare native parameter types, so a preceding transform() that
-            // hands them a value of a different type throws here instead of failing the rule.
-            // self::invokeRule() isolates that one call so a TypeError raised *there* -- PHP
-            // throws it before the callee's body ever runs, with the trace's second frame
-            // pinned to this exact call -- can be told apart from a TypeError raised by a bug
-            // inside the rule's own body (built-in or user-supplied), which still throws
-            // normally instead of being reported as a validation error.
-            try {
-                $satisfied = self::invokeRule($rule, $value, $key, $input);
-            } catch (\TypeError $e) {
-                if (!self::isRuleArgumentMismatch($e)) {
-                    throw $e;
-                }
-
-                throw new ValidationException([
-                    new ValidationError(
-                        '',
-                        ValidationCode::INVALID_TYPE,
-                        'Value type is not valid for this validation rule',
-                        ['actual' => get_debug_type($value)],
-                    ),
-                ]);
-            }
+        return static function (mixed $value, string $key = '', mixed $input = null) use (
+            $rule,
+            $message,
+            $code,
+            $params,
+        ) {
+            // A TypeError from the rule (including a built-in rule given the wrong type by a
+            // preceding transform()) is a bug in the schema, not in the input: it propagates.
+            $satisfied = self::callRule($rule, $value, $key, $input);
 
             if (!$satisfied) {
                 throw new ValidationException([
@@ -421,68 +412,6 @@ abstract class FieldValidator
 
             return $value;
         };
-    }
-
-    /**
-     * The sole call site of a rule callable, kept to one line so it is the only place a
-     * TypeError can be thrown directly by $rule's own argument-type check.
-     */
-    private static function invokeRule(callable $rule, mixed $value, string $key, mixed $input): bool
-    {
-        return (bool) $rule($value, $key, $input);
-    }
-
-    /**
-     * True if $e was thrown by $rule's own argument-type check inside {@see invokeRule()},
-     * rather than by a bug somewhere inside or around the rule. PHP throws an argument-type
-     * TypeError before the callee's body runs, so the trace's second frame -- the call that
-     * invoked the rejecting function -- is invokeRule() itself only for a direct mismatch; a bug
-     * deeper in the rule's body pushes invokeRule() further down the trace instead.
-     *
-     * That trace shape alone isn't enough, though: it's identical for a mismatch on $rule's
-     * *return* type (e.g. a `: bool` rule that returns a string), for an ArgumentCountError
-     * (a TypeError subclass) when $rule declares more required params than invokeRule supplies,
-     * and for an argument-type mismatch on $key or $input (invokeRule()'s 2nd/3rd argument)
-     * rather than $value (its 1st) -- all of those are bugs in the rule's own definition, not in
-     * the value it was given, and must still propagate. ArgumentCountError is excluded by type;
-     * the others are excluded by message, since PHP's own message is the only place they differ
-     * from a $value mismatch: it names the argument by its call-site position, so only "Argument
-     * #1" (mixed $value, always the first argument invokeRule passes) counts -- "Argument #2"/
-     * "#3" ($key/$input) and "Return value" are both left to propagate.
-     *
-     * The message must also name the rule itself (the trace's first frame). A call PHP compiles
-     * to an opcode (`\count()`, `\strlen()`, and others when written fully qualified) pushes no
-     * frame of its own, so a bad argument to it inside the rule body has the same trace shape
-     * as a direct mismatch; only its message differs, naming `count()` instead of the rule.
-     */
-    private static function isRuleArgumentMismatch(\TypeError $e): bool
-    {
-        if ($e instanceof \ArgumentCountError) {
-            return false;
-        }
-
-        $callerFrame = $e->getTrace()[1] ?? null;
-
-        if (
-            $callerFrame === null
-            || $callerFrame['function'] !== 'invokeRule'
-            || ($callerFrame['class'] ?? null) !== self::class
-        ) {
-            return false;
-        }
-
-        $ruleFrame = $e->getTrace()[0];
-        $ruleName = \array_key_exists('class', $ruleFrame)
-            ? $ruleFrame['class'] . '::' . $ruleFrame['function']
-            : $ruleFrame['function'];
-        // An anonymous class's name contains a NUL byte ("class@anonymous\0/path.php:6$0"), and
-        // PHP's message stops at it, dropping the method part too ("class@anonymous(): ...").
-        $ruleName = explode("\0", $ruleName, 2)[0];
-
-        return (
-            str_starts_with($e->getMessage(), $ruleName . '(): Argument #1 (')
-            && str_contains($e->getMessage(), 'must be of type')
-        );
     }
 
     /**
@@ -660,35 +589,108 @@ abstract class FieldValidator
     public function transform(callable $transformer, bool $skipNull = true): self
     {
         $this->pipeline[] = new PipelineStep(
-            operation: static function ($value, PipelineContext $context) use ($transformer) {
-                $result = $transformer($value);
-
-                // Record the new type so later pipe steps coerce against it
-                $context->setTypeFrom($result);
-
-                return $result; // No coercion - transform can change type
-            },
+            operation: static fn(mixed $value): mixed => $transformer($value),
             skipNull: $skipNull,
         );
         return $this;
     }
 
     /**
-     * Adds multiple transformation functions to be applied after successful validation.
-     * Maintains the current type - applies type-specific coercion to results.
+     * Adds same-type transformation functions (sanitizers) to be applied after successful
+     * validation, one pipeline step each. Null is skipped.
+     *
+     * Each step must return a value of the same kind as it received (string, int, float, bool,
+     * array, or object), or null to signal "nothing left". A float step's int result is widened
+     * back to float; an int step's float result is a type change. A step that changes the type is
+     * a bug in the schema and throws {@see \LogicException} -- use {@see transform()} to change
+     * the type. A list stays a list: when a step receives a list and returns an array whose keys
+     * are all integers (array_filter() leaves gaps), the result is reindexed, and a non-empty list
+     * that comes back with a string key throws (build maps in transform()). A schema validator
+     * (isAssociative(), isObject()) never reindexes: its integer keys are field names.
      *
      * @param callable ...$transformers The transformation functions (variadic arguments).
      * @return $this
      */
     public function pipe(callable ...$transformers): self
     {
+        $reindexLists = !$this instanceof AssociativeValidator && !$this instanceof ObjectValidator;
         foreach ($transformers as $transformer) {
             $this->pipeline[] = new PipelineStep(
-                operation: static fn($value, PipelineContext $context) => $context->coerce($transformer($value)),
+                operation: static fn(mixed $value): mixed => self::checkPipeResult(
+                    $value,
+                    $transformer($value),
+                    $reindexLists,
+                ),
                 skipNull: true,
             );
         }
         return $this;
+    }
+
+    /**
+     * Enforces the {@see pipe()} contract on one step's result; returns it, reindexed if needed.
+     *
+     * @throws \LogicException When the step changed the type
+     */
+    private static function checkPipeResult(mixed $before, mixed $after, bool $reindexLists): mixed
+    {
+        if ($after === null) {
+            return null;
+        }
+
+        $from = self::pipeKind($before);
+        $to = self::pipeKind($after);
+
+        // PHP arithmetic can return an int from a float (max($v, 0) gives the int 0), so a float
+        // step's int result is widened back, as strict_types widens int to float. The reverse is a
+        // type change: an int chain stays int (int / 2 and overflow give floats; use transform()).
+        if (is_float($before) && is_int($after)) {
+            return (float) $after;
+        }
+
+        if ($from !== $to) {
+            throw new \LogicException(sprintf(
+                'pipe() changed the type from %s to %s; use transform() to change the type',
+                get_debug_type($before),
+                get_debug_type($after),
+            ));
+        }
+
+        if (
+            !$reindexLists
+            || !is_array($before)
+            || !array_is_list($before)
+            || !is_array($after)
+            || array_is_list($after)
+        ) {
+            return $after;
+        }
+
+        foreach ($after as $k => $_) {
+            if (is_int($k)) {
+                continue;
+            }
+            // A list turned into a map: its keys would survive only while they are not numeric
+            // ('USD' stays, '100' becomes an int key and is reindexed away), so the conversion is
+            // rejected outright. [] is exempt: an empty list is also an empty map.
+            if ($before === []) {
+                return $after;
+            }
+            throw new \LogicException(
+                'pipe() turned a list into an array with string keys; use transform() to build a map',
+            );
+        }
+
+        return array_values($after);
+    }
+
+    private static function pipeKind(mixed $value): string
+    {
+        return match (true) {
+            is_array($value) => 'array',
+            is_object($value) => 'object',
+            default => get_debug_type($value),
+        };
     }
 
     /**
@@ -733,15 +735,12 @@ abstract class FieldValidator
             // Type validation (skip null -- default/required will handle it)
             $processedValue = is_null($value) ? $value : $this->validateType($value, $key);
 
-            // Per-run type context, seeded with this validator's type and discarded when the run ends
-            $context = new PipelineContext($this->getValidatorType());
-
             // Execute pipeline
             foreach ($this->pipeline as $step) {
                 if (is_null($processedValue) && $step->skipNull) {
                     continue;
                 }
-                $processedValue = ($step->operation)($processedValue, $context, $key, $input);
+                $processedValue = ($step->operation)($processedValue, $key, $input);
             }
 
             // Default -- last resort fallback for null
@@ -779,13 +778,6 @@ abstract class FieldValidator
      * @throws ValidationException If the type validation fails.
      */
     abstract protected function validateType(mixed $value, string $key): mixed;
-
-    /**
-     * Returns the type that this validator represents.
-     *
-     * @return string The validator type (e.g., 'string', 'int', 'indexed_array', 'associative_array')
-     */
-    abstract protected function getValidatorType(): string;
 
     private function resolveDefaultValue(): mixed
     {

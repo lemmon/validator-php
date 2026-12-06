@@ -30,12 +30,4 @@ class MixedValidator extends FieldValidator
     {
         return $value;
     }
-
-    /**
-     * @inheritDoc
-     */
-    protected function getValidatorType(): string
-    {
-        return 'mixed';
-    }
 }

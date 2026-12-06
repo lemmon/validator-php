@@ -32,14 +32,6 @@ class InstanceValidator extends FieldValidator
     }
 
     /**
-     * @inheritDoc
-     */
-    protected function getValidatorType(): string
-    {
-        return 'object';
-    }
-
-    /**
      * There is no meaningful conversion into an arbitrary object, so coercion only applies the
      * form-safe rule: an empty string means "no value provided".
      *

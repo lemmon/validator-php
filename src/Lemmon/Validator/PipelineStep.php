@@ -12,7 +12,7 @@ namespace Lemmon\Validator;
 final readonly class PipelineStep
 {
     /**
-     * @param \Closure(mixed, PipelineContext, string, mixed): mixed $operation The operation
+     * @param \Closure(mixed, string, mixed): mixed $operation The operation
      *                               applied to the value during validation.
      * @param bool     $skipNull     Whether the step is skipped when the value is null.
      * @param (\Closure(): \Closure)|null $rebuildOperation Rebuilds $operation from a fresh clone

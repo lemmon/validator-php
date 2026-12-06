@@ -167,6 +167,7 @@ $result = Validator::isString()
 ```php
 // Default behavior: skips null (most common case)
 $result = Validator::isString()
+    ->date()
     ->transform(fn($v) => DateTime::createFromFormat('Y-m-d', $v))
     ->validate(null); // Returns: null (transform skipped, no error)
 
@@ -194,15 +195,41 @@ $result = Validator::isString()
 **Key Characteristics:**
 
 - **Multiple operations** - Accepts variadic arguments for clean chaining
-- **List preservation** - While the value is a list, an array result with sparse keys is reindexed
-- **Null handling** - `pipe()` always skips null values, so optional fields never reach your callables
-- **Same type by convention, not enforcement** - The result is not type-checked or converted
+- **List preservation** - A list stays a list: when a step receives a list and returns an array
+  whose keys are all integers (the gaps `array_filter()` leaves), the result is reindexed. String
+  keys are never dropped, and `isAssociative()`/`isObject()` never reindex, since their integer
+  keys are field names. Turning a list into a map belongs in `transform()`: a non-empty list that
+  comes back with a string key throws `LogicException`, because the same step on numeric data
+  (`array_combine()` on `['7', '9']`) would look like a sparse list and lose its keys
+- **Null handling** - `pipe()` always skips null values, so optional fields never reach your
+  callables. A step may return `null` to say "nothing left"; `required()` then fails
+- **Same type, enforced** - Each step must return the same kind of value it received: string, int,
+  float, bool, array, or object (a list and a map are both arrays; any object counts as an object).
+  PHP arithmetic can return an int from a float (`max($v, 0)` gives the int `0`), so a float step's
+  int result is widened back to `0.0`. The reverse is a type change: an int chain stays int, so
+  `$n / 2` and overflow, which produce floats, belong in `transform()`. Anything else is a bug in
+  the schema, not in the input, so it throws `LogicException` out of `validate()` and
+  `tryValidate()` instead of becoming a validation error
 
-> [!WARNING]
-> `pipe()` does not verify what your callable returns. `Validator::isInt()->pipe('strval')` yields a
-> string, and a later built-in rule such as `min()` then fails with `INVALID_TYPE`. Use `transform()`
-> when a step changes the type. Whether `pipe()` should enforce the type is an open pre-1.0 decision
-> (see the [roadmap](../../ROADMAP.md)), so do not rely on it passing other types through.
+```php
+Validator::isInt()->pipe('strval')->validate(5);
+// LogicException: pipe() changed the type from int to string; use transform() to change the type
+```
+
+> [!IMPORTANT]
+> **Validate first, then transform.** A callable whose result depends on the input can fail on bad
+> input: `DateTimeImmutable::createFromFormat()` and strict `base64_decode()` return `false`. Put
+> the rule that rejects such input (`date()`, `base64()`) before the step. Otherwise the bad input
+> reaches the next typed callable or `pipe()` check and throws, because the library treats a wrong
+> type there as a schema bug. The same goes for int arithmetic that can overflow to a float: bound
+> the input (`max()`) before multiplying.
+
+```php
+$date = Validator::isString()
+    ->date()                                                            // rejects 'garbage' with DATE
+    ->transform(fn(string $s) => DateTimeImmutable::createFromFormat('!Y-m-d', $s))
+    ->satisfies(fn(DateTimeImmutable $d): bool => $d >= new DateTimeImmutable('2000-01-01'));
+```
 
 ### Mixing `pipe()` and `transform()`
 
@@ -217,13 +244,13 @@ $result = Validator::isArray()
     ->validate(['a', 'b', 'a']); // Returns: 3
 ```
 
-The only bookkeeping behind this is whether the current value is a list. A validator created with
-`Validator::isArray()` starts as a list; after a `transform()`, the returned value decides (a list
-array keeps the reindexing behavior, anything else turns it off).
+Each `pipe()` step is checked against the value it received, so after a `transform()` the next
+`pipe()` simply works with whatever the transform returned.
 
 ### List Preservation
 
-For list validators, `pipe()` reindexes array results when a PHP array function leaves sparse keys:
+When a `pipe()` step receives a list, it reindexes the result if a PHP array function leaves sparse
+integer keys:
 
 ```php
 // Array pipe operations automatically reindex when needed

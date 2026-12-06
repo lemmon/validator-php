@@ -29,14 +29,6 @@ class ObjectValidator extends FieldValidator
     /**
      * @inheritDoc
      */
-    protected function getValidatorType(): string
-    {
-        return 'object';
-    }
-
-    /**
-     * @inheritDoc
-     */
     protected function coerceValue(mixed $value): mixed
     {
         if (is_array($value) && ($value === [] || !array_is_list($value))) {

@@ -313,7 +313,7 @@ it('should validate array contains item matching complex validator', function ()
 
 it('should clone contains() validators without sharing nested validator state', function () {
     $inner = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Inner validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 
@@ -335,7 +335,7 @@ it('should reject negative item-count constraints during configuration', functio
 
 it('should reuse contains() validators across repeated validations', function () {
     $inner = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Inner validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 

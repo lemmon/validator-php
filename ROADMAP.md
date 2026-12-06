@@ -42,13 +42,13 @@ Every item closes in one of two ways: **reject the dubious input**, or **confirm
 
 To keep this from turning into an open-ended audit: an item is done once it has a decision and a pinning test, and a new item is added only for behavior reproducible with realistic input. Wording problems in the docs are fixed in the docs and do not reopen the contract.
 
-### 1.1 `pipe()` type contract
+### 1.1 `pipe()` type contract — decided
 
-- **Today:** `pipe()` is documented as "same-type" but does not check what the callable returns. `Validator::isInt()->pipe('strval')` returns a string, and `Validator::isString()->pipe('intval')` returns an integer. The only differences from `transform()` are that `pipe()` is variadic, always skips null, and reindexes list results. The internal type context (`PipelineContext`) tracks only "is the value currently a list".
-- **Why now:** this is the feature the library protects. Its promise should be exact, and enforcing it later would break chains that rely on the current leniency.
-- **Options:** (a) enforce — after each `pipe()` step, require the result to match the current type (the validator's type, or the type produced by the last `transform()`), failing otherwise; (b) keep as-is and define `pipe()` purely as "variadic `transform()` that skips null and keeps lists contiguous".
-- **Recommendation:** (a), reported as an ordinary `INVALID_TYPE` validation failure so that no new error channel is needed. A `pipe()` step returning `null` stays allowed (it is how a sanitizer says "nothing left"; `required()` then fails).
-- **Done when:** the behavior is tested for every validator type and the docs drop the "open decision" warning.
+- **Same type, enforced as a developer error.** Each `pipe()` step must return the same kind of value it received (string, int, float, bool, array, or object), or `null` ("nothing left"; `required()` then fails). A float step's int result (`max($v, 0)`) is widened back to float, as `strict_types` widens int to float; an int step's float result (`$n / 2`, overflow) is a type change, so an `isInt()` chain always returns an int. A list and a map are both arrays, and any object counts as an object. A type change is a bug in the schema, not in the input, so it throws `LogicException` out of `validate()` and `tryValidate()` rather than an `INVALID_TYPE` sent to the client.
+- **Checked per step, no type tracking.** Each step is compared with its own input, so after a `transform()` the next `pipe()` works with whatever the transform returned. The internal `PipelineContext`, and the `getValidatorType()` hook that seeded it, are removed.
+- **Lists stay lists, without losing keys.** A step that receives a list and returns an array whose keys are all integers is reindexed. A non-empty list that comes back with a string key throws, because the same step on numeric data would look like a sparse list and lose its keys; maps are built in `transform()` (the same rule 1.5 applies to `isArray()->coerce()`). Schema validators (`isAssociative()`, `isObject()`) never reindex, because their integer keys are field names; that also keeps a map emptied by a `transform()` from being mistaken for a list.
+- **Input-dependent results: validate first.** A step whose result type depends on the input (`createFromFormat()` or strict `base64_decode()` returning `false`) throws on bad input, and so does int arithmetic that overflows to a float; the input is validated or bounded first. This is the existing "validate first, then transform" contract, not a new rule: the docs show the rule to put in front, and a test pins both outcomes.
+- **Done when:** the contract is pinned by tests (done) and the docs drop the "open decision" warning (done). Lands in 0.20.
 
 ### 1.2 Extension contract (subclassing)
 
@@ -62,7 +62,7 @@ To keep this from turning into an open-ended audit: an item is done once it has 
 Codes, param names, and the JSON shape become integration contracts at 1.0. The catalog is documented in `docs/guides/error-handling.md`; the following inconsistencies need one deliberate pass.
 
 - **Code naming.** Format codes are unprefixed (`EMAIL`, `URL`, `UUID`) while size codes carry a type prefix (`STRING_TOO_SHORT`, `ARRAY_TOO_FEW_ITEMS`). `NOT_EMPTY` is shared by strings and arrays while length codes are split per type, and `notEmpty()` on an array reports `NOT_EMPTY` where `minItems(1)` reports `ARRAY_TOO_FEW_ITEMS`. Pick one rule and apply it once. (All codes stay UPPER_SNAKE string constants on `ValidationCode`.)
-- **`INVALID_TYPE` params.** A type-check failure carries `expected`; a rule receiving the wrong type after a transformation carries `actual`. No error carries both. Emit both wherever both are known, or split the second case into its own code.
+- **`INVALID_TYPE` params.** Resolved by 1.7: the rule-mismatch case that carried `actual` is gone, so every `INVALID_TYPE` carries `expected` only.
 - **`expected` vocabulary.** `isArray()` reports `array` for a non-array and `indexed_array` for a non-list array; `isObject()` reports `stdClass`; `isAssociative()` reports `associative_array`. Fix the vocabulary and document it as closed.
 - **Numeric family.** `gt(0)` → `GREATER_THAN {threshold}`, `positive()` → `POSITIVE {}`, `gte(0)` and `nonNegative()` → `NUMBER_TOO_SMALL {min}`. Decide whether the sign helpers are aliases of the comparison rules (same code and params) or distinct rules.
 - **Param names.** `min`/`max`, `threshold`, `length`, `divisor`, `variant`, `version`, `expected`, `allowed`, `value`, `field`, `others`, `key`. Confirm each, and decide whether enum-valued params report the case name (today) or the backed value.
@@ -93,11 +93,10 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 - **Why now:** `anyOf()` is the natural way to express a union, and users will expect the matching branch's output (as Zod and Valibot unions return). Changing the return value after 1.0 is breaking.
 - **Recommendation:** keep assertion semantics everywhere, including `Validator::anyOf()`. Returning the matching branch's output would need rules for ties, ordering, and nested errors; a union that transforms is better written as an explicit `transform()` after the check. The behavior is documented; pin it with a test and close the item.
 
-### 1.7 Rule invocation
+### 1.7 Rule invocation — decided
 
-- **Today:** every rule is called with three arguments. PHP's built-in functions reject surplus arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`, while `pipe('trim')` works because transformations pass one argument. Separately, a rule that receives a value of the wrong type is detected by inspecting the `TypeError` stack trace and message text.
-- **Recommendation:** keep the restriction; it is documented, the failure is loud and immediate, and wrapping a built-in in a closure is one line. Arity detection would add reflection for a convenience. Do add tests that pin the existing `TypeError` detection on every supported PHP version, since it depends on engine message wording.
-- **Decide with 1.1:** after a type-changing `transform()`, a typed `satisfies()` callable reports `INVALID_TYPE` while a typed `pipe()` callable in the same position throws `TypeError` out of `tryValidate()`. Both are the same question (is a wrong type at a callable boundary a validation failure or a developer error?), so settle them together, before 0.20 if either answer is breaking. (The detection now also requires the message to name the rule itself, so a bad argument to an opcode-compiled call such as `\count()` inside the rule body propagates instead of reading as a mismatch.)
+- **Surplus arguments: confirmed.** Every rule is called with three arguments. PHP's built-in functions reject surplus arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`; wrapping a built-in in a closure is one line, and arity detection would add reflection for a convenience. `pipe('trim')` works because transformations pass one argument.
+- **A rule given the wrong type: a developer error.** A rule whose parameter type rejects the value (a built-in rule or a typed `satisfies()` callable after a `transform()` that changed the type) throws `TypeError` out of `validate()` and `tryValidate()`, the same principle as 1.1. The stack-trace and message heuristic that turned such a `TypeError` into `INVALID_TYPE` is removed, and with it the `actual` param, so `INVALID_TYPE` always means the input failed the validator's own type check. Lands in 0.20.
 
 ### 1.8 `default()` semantics
 
@@ -109,7 +108,7 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 - **`outputKey()` collisions: rejected.** Two fields resolving to the same output key (including an `outputKey()` that names another field's input key) throw `InvalidArgumentException` when the schema is built. The check is complete at construction, because the schema holds its own clones of the field validators. The same slot is also closed at runtime: `passthrough()` never copies an input key that names a schema output key, even when that field is absent. Both land in 0.20.
 - **Settings vs. pipeline steps: confirmed.** `filterEmpty()` and `items()` always run before the pipeline, wherever they are chained. Making them ordered steps would add a second ordering model for no realistic gain.
 - **Item paths after list preprocessing: confirmed.** `filterEmpty()` and `isArray()->coerce()` reindex the list before items are validated, so item error paths, `$key`, and `$input` refer to positions in the processed list: `['', 'bad']` with `filterEmpty()` reports the error at path `0`, and a sparse list (`[0 => 'a', 2 => 'bad']`) reports by position. Original keys are not tracked through the preprocessing; callers who need exact mapping leave `filterEmpty()` and array coercion off.
-- **Exceptions from callables: confirmed.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `validate()` and `tryValidate()`; it is never converted to a validation error. A `ValidationException` thrown by a callable (for example a nested `validate()`) is a validation failure. The one deliberate exception is a `TypeError` from a typed rule's own first parameter, reported as `INVALID_TYPE`; how that case is detected, and whether `pipe()` should treat it the same way, belongs to 1.7 and 1.1.
+- **Exceptions from callables: confirmed.** A non-validation exception thrown by a `transform()`/`pipe()`/`satisfies()` callable propagates out of `validate()` and `tryValidate()`; it is never converted to a validation error. A `ValidationException` thrown by a callable (for example a nested `validate()`) is a validation failure. A `TypeError` from a rule given the wrong type propagates too (1.7), and so does the `LogicException` from a type-changing `pipe()` step (1.1).
 - **`tryValidate()` result: confirmed.** `[true, output, []]` on success; on failure `[false, data, errors]`, where data is the input after the validator's own coercion, never partial output.
 - **Format rules: confirmed.** `email()`, `url()`, `ip()`, `hostname()`, and `domain()` delegate to `filter_var()` and track PHP's behavior (not covered by semantic versioning, see 3.2); `url()` accepting any scheme is documented with a scheme-check example. Rules built on the library's own patterns (`uuid()`, `time()`, `hex()`, `base64()`) are covered: `UuidVariant::Any` accepts versions 1–7 and rejects the nil UUID, the max UUID, and version 8. Accepting those later is a loosening and stays backward compatible.
 - **Done when:** each point is pinned by a test (done) and the 0.20 changelog carries the `outputKey()` migration note (done).
@@ -128,7 +127,7 @@ Minimum before 1.0: `partial()` and `conditional()` at least as working prototyp
 
 ### 3.1 Namespace audit
 
-- Mark implementation-only types `@internal` or remove them. `MixedValidator`, `PipelineStep`, and `PipelineContext` already are; the traits (`NumericConstraintsTrait`, `AllowedValuesTrait`, `SchemaValidatorOptionsTrait`) and all protected members are not.
+- Mark implementation-only types `@internal` or remove them. `MixedValidator` and `PipelineStep` already are; the traits (`NumericConstraintsTrait`, `AllowedValuesTrait`, `SchemaValidatorOptionsTrait`) and all protected members are not.
 - Decide `final` for classes that are not meant to be extended (`Validator`, `ValidationException`), consistent with 1.2.
 - Keep the typing promise precise: Lemmon provides runtime validation and transformation. Because arbitrary `transform()` calls can change output type and validators are mutable, `validate()` and the data element of `tryValidate()` remain `mixed`; static schema-output inference is not part of the v1.0 contract.
 
@@ -145,7 +144,7 @@ Write a short policy, linked from the README, stating what semantic versioning c
 - **Coercion matrix tests.** Done: `tests/CoercionMatrixTest.php` covers every row of the matrix in 1.5, including the rejected inputs.
 - **Mutation testing pilot** over coercion, the null/default/required flow, and structured path aggregation before freezing their behavior.
 - **Consumer-side static analysis.** PHPStan runs on `src` only. Add a small consumer fixture (fluent chains, subclass helpers, result handling) analysed at max level, so the typing experience integrators get is checked rather than assumed.
-- **PHP matrix.** CI already covers PHP 8.3–8.5; keep it green through the release candidate, with particular attention to 1.7. (A lowest-dependency job is unnecessary: the runtime depends only on PHP and `mbstring`.)
+- **PHP matrix.** CI already covers PHP 8.3–8.5; keep it green through the release candidate. (A lowest-dependency job is unnecessary: the runtime depends only on PHP and `mbstring`.)
 - **Performance baseline.** An informal measurement on v0.19.0 (PHP 8.5 CLI, opcache off) is recorded here for reference; commit a repeatable script before the release candidate.
 
   | Case                                       | Time per run |

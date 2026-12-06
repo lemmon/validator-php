@@ -29,14 +29,6 @@ class AssociativeValidator extends FieldValidator
     /**
      * @inheritDoc
      */
-    protected function getValidatorType(): string
-    {
-        return 'associative_array';
-    }
-
-    /**
-     * @inheritDoc
-     */
     protected function coerceValue(mixed $value): mixed
     {
         if ($value instanceof \stdClass) {

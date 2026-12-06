@@ -105,37 +105,75 @@ it('should handle transformation exceptions gracefully', function () {
         ->toThrow(Exception::class, 'Transformation failed');
 });
 
-it('should fail validation instead of throwing a TypeError when transform() changes the type ahead of a built-in rule', function () {
-    $validator = Validator::isInt()->transform(fn() => 'oops')->min(5);
-
-    [$valid, $data, $errors] = $validator->tryValidate(10);
-
-    expect($valid)->toBeFalse();
-    expect($data)->toBe(10);
-    expect($errors)->toHaveCount(1);
-    expect($errors[0]->getCode())->toBe(\Lemmon\Validator\ValidationCode::INVALID_TYPE);
-});
-
-it(
-    'should throw a ValidationException, not a TypeError, from validate() when transform() changes the type ahead of a built-in rule',
-    function () {
-        $validator = Validator::isString()
+dataset('rules handed the wrong type by a transform()', [
+    'built-in min() after int to string' => [fn() => Validator::isInt()->transform(fn() => 'oops')->min(5), 10],
+    'built-in minLength() after string to int' => [
+        fn() => Validator::isString()
             ->transform(fn() => 123)
-            ->minLength(2);
+            ->minLength(2),
+        'hi',
+    ],
+    'built-in port() after int to string' => [
+        fn() => Validator::isInt()
+            ->transform(fn() => 'oops')
+            ->port(),
+        80,
+    ],
+    'typed satisfies()' => [
+        fn() => Validator::isString()
+            ->transform('strlen')
+            ->satisfies(static fn(string $v): bool => true),
+        'abc',
+    ],
+    'satisfies() typed with a true/false union' => [
+        fn() => Validator::isString()
+            ->transform(fn() => 123)
+            ->satisfies(static fn(string|false $v): bool => true),
+        'hi',
+    ],
+    'satisfies() typed with a class-name union' => [
+        fn() => Validator::isString()
+            ->transform(fn() => 123)
+            ->satisfies(static fn(string|\stdClass $v): bool => true),
+        'hi',
+    ],
+    'clampToRange()' => [
+        fn() => Validator::isInt()
+            ->transform(fn() => '50')
+            ->clampToRange(0, 100),
+        5,
+    ],
+    'invokable anonymous class' => [
+        fn() => Validator::isString()->satisfies(new class {
+            public function __invoke(int $value): bool
+            {
+                return true;
+            }
+        }),
+        'abc',
+    ],
+    'fluent method on an anonymous subclass' => [
+        fn() => (new class extends StringValidator {
+            public function slug(): static
+            {
+                return $this->satisfies(static fn(string $s): bool => true);
+            }
+        })
+            ->transform(fn(string $s) => 5)
+            ->slug(),
+        'abc',
+    ],
+]);
 
-        expect(fn() => $validator->validate('hi'))->toThrow(ValidationException::class);
-    },
-);
+it('should let a TypeError propagate when a rule receives a value of the wrong type', function (
+    FieldValidator $validator,
+    mixed $input,
+) {
+    // A schema bug, not bad input: never reported as INVALID_TYPE.
+    expect(fn() => $validator->tryValidate($input))->toThrow(\TypeError::class);
+})->with('rules handed the wrong type by a transform()');
 
-it('should report the actual runtime type on the transform-mismatch INVALID_TYPE error', function () {
-    $validator = Validator::isInt()->transform(fn() => 'oops')->min(5);
-
-    [, , $errors] = $validator->tryValidate(10);
-
-    expect($errors[0]->getParams())->toBe(['actual' => 'string']);
-});
-
-it('should still let a TypeError from inside a user satisfies() callable escape, instead of reporting it as INVALID_TYPE', function () {
+it('should still let a TypeError from inside a user satisfies() callable escape', function () {
     $validator = Validator::isString()->satisfies(function (string $value): bool {
         $needsInt = static fn(int $n): int => $n;
         $needsInt($value); // programmer bug unrelated to the rule's own $value type
@@ -146,14 +184,14 @@ it('should still let a TypeError from inside a user satisfies() callable escape,
     expect(fn() => $validator->tryValidate('hello'))->toThrow(\TypeError::class);
 });
 
-it('should still let a satisfies() rule\'s own return-type violation escape, instead of reporting it as INVALID_TYPE', function () {
+it('should still let a satisfies() rule\'s own return-type violation escape', function () {
     // Programmer bug: violates the rule's own `: bool` return type.
     $validator = Validator::isString()->satisfies(static fn(string $value): bool => 'yes');
 
     expect(fn() => $validator->tryValidate('hello'))->toThrow(\TypeError::class, 'Return value must be of type bool');
 });
 
-it('should still let an ArgumentCountError from a satisfies() rule escape, instead of reporting it as INVALID_TYPE', function () {
+it('should still let an ArgumentCountError from a satisfies() rule escape', function () {
     $validator = Validator::isString()->satisfies(
         static fn(string $value, string $key, mixed $input, string $fourthRequired): bool => true,
     );
@@ -161,7 +199,7 @@ it('should still let an ArgumentCountError from a satisfies() rule escape, inste
     expect(fn() => $validator->tryValidate('hello'))->toThrow(\ArgumentCountError::class);
 });
 
-it('should still let a type mismatch on a satisfies() rule\'s $key parameter escape, instead of reporting it as INVALID_TYPE', function () {
+it('should still let a type mismatch on a satisfies() rule\'s $key parameter escape', function () {
     // Rule-definition bug: $key is always a string, never an int.
     $validator = Validator::isString()->satisfies(static fn(string $value, int $key): bool => true);
 
@@ -169,7 +207,7 @@ it('should still let a type mismatch on a satisfies() rule\'s $key parameter esc
 });
 
 it(
-    'should still let a type mismatch on a satisfies() rule\'s $input parameter escape, instead of reporting it as INVALID_TYPE',
+    'should still let a type mismatch on a satisfies() rule\'s $input parameter escape',
     function () {
         // Rule-definition bug: $input is mixed (often null at the root), never strictly an int.
         $validator = Validator::isString()->satisfies(static fn(string $value, string $key, int $input): bool => true);
@@ -177,18 +215,6 @@ it(
         expect(fn() => $validator->tryValidate('hi'))->toThrow(\TypeError::class, 'Argument #3');
     },
 );
-
-it('should fail validation instead of throwing for a satisfies() rule typed with true/false in a union', function () {
-    $validator = Validator::isString()
-        ->transform(fn() => 123)
-        ->satisfies(static fn(string|false $value): bool => $value !== false);
-
-    [$valid, , $errors] = $validator->tryValidate('hi');
-
-    expect($valid)->toBeFalse();
-    expect($errors[0]->getCode())->toBe(\Lemmon\Validator\ValidationCode::INVALID_TYPE);
-    expect($errors[0]->getParams())->toBe(['actual' => 'int']);
-});
 
 it('should still invoke a satisfies() rule typed with true/false in a union when the value matches', function () {
     $validator = Validator::isString()->satisfies(static fn(string|false $value): bool => $value !== false);
@@ -210,17 +236,6 @@ it('should invoke a satisfies() rule typed with true/false in a union when the v
         ->satisfies(static fn(string|true $value): bool => $value === true);
 
     expect($validator->tryValidate('hi'))->toMatchArray([true, true, []]);
-});
-
-it('should fail validation instead of throwing for a satisfies() rule typed with a class name in a union', function () {
-    $validator = Validator::isString()
-        ->transform(fn() => 123)
-        ->satisfies(static fn(string|\stdClass $value): bool => true);
-
-    [$valid, , $errors] = $validator->tryValidate('hi');
-
-    expect($valid)->toBeFalse();
-    expect($errors[0]->getCode())->toBe(\Lemmon\Validator\ValidationCode::INVALID_TYPE);
 });
 
 it('should still invoke a satisfies() rule typed with a class name in a union when the value is an instance', function () {
@@ -366,9 +381,9 @@ it('should clone validators without sharing pipeline state', function () {
     expect($original->validate('a,b,c'))->toBe('c-b-a'); // Original validates independently
 });
 
-it('should reset type context between validations', function () {
+it('should reindex pipe() results the same way on every run', function () {
     $validator = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 
@@ -376,9 +391,9 @@ it('should reset type context between validations', function () {
     expect($validator->validate([1]))->toBe('1');
 });
 
-it('should not carry runtime type context into clones', function () {
+it('should reindex pipe() results the same way in clones', function () {
     $original = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 
@@ -513,7 +528,7 @@ it('should create fresh mutable object defaults across clones with defaultUsing(
 
 it('should clone validators with satisfies() FieldValidator operands without sharing state', function () {
     $inner = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Inner validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 
@@ -526,7 +541,7 @@ it('should clone validators with satisfies() FieldValidator operands without sha
 
 it('should reuse satisfies() FieldValidator operands across repeated validations', function () {
     $inner = Validator::isArray()
-        ->pipe(fn($value) => ['a' => count($value)])
+        ->pipe(fn($value) => [5 => count($value)])
         ->satisfies(static fn($value) => array_is_list($value), 'Inner validator must still see a list')
         ->transform(static fn($value) => implode(',', $value));
 
@@ -849,11 +864,6 @@ it('should validate UnitEnum by case instance', function () {
         {
             return $value;
         }
-
-        protected function getValidatorType(): string
-        {
-            return 'mixed';
-        }
     };
 
     $validator = $mixed->enum(ColorEnum::class);
@@ -1035,38 +1045,201 @@ it('should return the coerced input, never partial output, as the data of a fail
     expect($errors[0]->getPath())->toBe('s');
 });
 
-it(
-    'should let a TypeError from an opcode-compiled call inside a satisfies() rule escape, instead of reporting it as INVALID_TYPE',
-    function () {
-        // \count() compiles to an opcode and pushes no stack frame of its own, so only the
-        // message (naming count(), not the rule) tells this bug apart from a mismatch on the rule.
-        $validator = Validator::isString()->satisfies(fn($v) => \count($v) > 2);
+dataset('pipe() steps that change the type', [
+    'int to string' => [fn() => Validator::isInt()->pipe('strval'), 5, 'from int to string'],
+    'string to int' => [fn() => Validator::isString()->pipe('intval'), '5', 'from string to int'],
+    'string to array' => [
+        fn() => Validator::isString()->pipe(fn(string $s) => explode(',', $s)),
+        'a,b',
+        'from string to array',
+    ],
+    'array to string' => [
+        fn() => Validator::isArray()->pipe(fn(array $l) => implode(',', $l)),
+        ['a'],
+        'from array to string',
+    ],
+    'bool to int' => [fn() => Validator::isBool()->pipe('intval'), true, 'from bool to int'],
+    'object to string' => [
+        fn() => Validator::isInstance(\DateTimeInterface::class)->pipe(fn(\DateTimeInterface $d) => $d->format('Y')),
+        new \DateTimeImmutable('2026-01-01'),
+        'from DateTimeImmutable to string',
+    ],
+    'string to false (base64_decode on bad input)' => [
+        fn() => Validator::isString()->pipe(fn(string $s) => base64_decode($s, true)),
+        '!!!',
+        'from string to bool',
+    ],
+    'inside a nested schema field' => [
+        fn() => Validator::isAssociative(['n' => Validator::isInt()->pipe('strval')]),
+        ['n' => 5],
+        'from int to string',
+    ],
+    'inside an anyOf() operand' => [
+        fn() => Validator::anyOf([Validator::isInt()->pipe('strval')]),
+        5,
+        'from int to string',
+    ],
+    'int to float (round)' => [fn() => Validator::isInt()->pipe('round'), 5, 'from int to float'],
+    'int to float (division)' => [fn() => Validator::isInt()->pipe(fn(int $n) => $n / 2), 5, 'from int to float'],
+    'int to float (overflow)' => [
+        fn() => Validator::isInt()->pipe(fn(int $n) => $n * 1000),
+        PHP_INT_MAX,
+        'from int to float',
+    ],
+    'list to map with string keys' => [
+        fn() => Validator::isArray()->pipe(fn(array $l) => array_combine($l, $l)),
+        ['USD', 'EUR'],
+        'use transform() to build a map',
+    ],
+    'after a transform()' => [
+        fn() => Validator::isString()->transform('intval')->pipe('strval'),
+        '5',
+        'from int to string',
+    ],
+]);
 
-        expect(fn() => $validator->tryValidate('abc'))->toThrow(\TypeError::class, 'count(): Argument #1');
-    },
-);
+it('should throw a LogicException out of tryValidate() when a pipe() step changes the type', function (
+    FieldValidator $validator,
+    mixed $input,
+    string $message,
+) {
+    expect(fn() => $validator->tryValidate($input))->toThrow(\LogicException::class, $message);
+})->with('pipe() steps that change the type');
 
-it('should report INVALID_TYPE for a typed rule declared in an anonymous class', function () {
-    $invokable = new class {
-        public function __invoke(int $value): bool
-        {
-            return true;
-        }
-    };
-    $subclass = new class extends StringValidator {
-        public function slug(): static
-        {
-            return $this->satisfies(static fn(string $s): bool => true);
-        }
-    };
+it('should accept pipe() steps that keep the type, return null, or widen int to float', function () {
+    expect(Validator::isString()->pipe('trim', 'strtolower')->validate('  Hi '))->toBe('hi');
+    expect(
+        Validator::isString()
+            ->transform('intval')
+            ->pipe(fn(int $n) => $n * 2)
+            ->validate('5'),
+    )
+        ->toBe(10);
+    // A float step's int result is widened back to a float, at any size.
+    expect(Validator::isFloat()->clampToRange(0, PHP_INT_MAX)->validate(1e19))->toBe((float) PHP_INT_MAX);
+    expect(
+        Validator::isFloat()
+            ->pipe(fn(float $v) => max($v, 0))
+            ->validate(-1.5),
+    )
+        ->toBe(0.0);
+    expect(
+        Validator::isBool()
+            ->pipe(fn(bool $b) => !$b)
+            ->validate(true),
+    )->toBeFalse();
+    // An empty list may come back as a map: [] is also an empty map.
+    expect(
+        Validator::isArray()
+            ->pipe(fn(array $l) => $l + ['a' => 1])
+            ->validate([]),
+    )->toBe(['a' => 1]);
+    expect(
+        Validator::isInstance(\DateTimeInterface::class)
+            ->pipe(\DateTimeImmutable::createFromInterface(...))
+            ->validate(new \DateTime('2026-01-01')),
+    )
+        ->toBeInstanceOf(\DateTimeImmutable::class);
 
-    foreach ([
-        Validator::isString()->satisfies($invokable),
-        $subclass->transform(fn(string $s) => 5)->slug(),
-    ] as $validator) {
-        [$valid, , $errors] = $validator->tryValidate('abc');
+    [$valid, , $errors] = Validator::isString()
+        // The later callable of the same pipe() is skipped once the value is null.
+        ->pipe(fn(string $s) => trim($s) === '' ? null : $s, fn(string $s) => strtolower($s))
+        ->required()
+        ->tryValidate('  ');
 
-        expect($valid)->toBeFalse();
-        expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
-    }
+    expect($valid)->toBeFalse();
+    expect($errors[0]->getCode())->toBe(ValidationCode::REQUIRED);
+});
+
+it('should reindex a pipe() result only when a list comes back with integer keys', function () {
+    $filter = fn(array $a) => array_filter($a);
+
+    // A filtered list closes its gaps.
+    expect(Validator::isArray()->pipe($filter)->validate([0, 1, 2]))->toBe([1, 2]);
+    // A map keyed by numeric IDs is not a list and keeps its keys.
+    expect(Validator::isAssociative()
+        ->passthrough()
+        ->pipe($filter)
+        ->validate([
+            5 => 'a',
+            9 => '',
+            12 => 'b',
+        ]))->toBe([
+        5 => 'a',
+        12 => 'b',
+    ]);
+    // An empty list stays a list.
+    expect(
+        Validator::isArray()
+            ->filterEmpty()
+            ->pipe(fn(array $l) => array_filter([...$l, 'x', '', 'y']))
+            ->validate(['', null]),
+    )->toBe(['x', 'y']);
+    // A schema's integer keys are field names: never renumbered.
+    expect(
+        Validator::isAssociative([0 => Validator::isString(), 1 => Validator::isString()])
+            ->pipe('array_filter')
+            ->validate([0 => '', 1 => 'b', 'note' => 'dropped: not in the schema']),
+    )->toBe([1 => 'b']);
+    // An empty map on a schema validator is not mistaken for a list: a sparse integer key stays put.
+    expect(
+        Validator::isAssociative()
+            ->passthrough()
+            ->transform($filter)
+            ->pipe(fn(array $m) => $m + [7 => 'api'])
+            ->validate(['x' => 0]),
+    )->toBe([7 => 'api']);
+});
+
+it('should not let a by-reference satisfies() rule change the validated value', function () {
+    expect(
+        Validator::isInt()
+            ->satisfies(static fn(float &$n): bool => $n > 0)
+            ->validate(3),
+    )
+        ->toBe(3);
+    expect(
+        Validator::isString()
+            ->satisfies(static function (string &$s): bool {
+                $s = 'changed';
+                return true;
+            })
+            ->validate('original'),
+    )
+        ->toBe('original');
+});
+
+it('should propagate a TypeError when a transform() fails on unvalidated input, and validate first to avoid it', function () {
+    $toDate = fn(string $s) => \DateTimeImmutable::createFromFormat('!Y-m-d', $s); // false on bad input
+    $notBefore2000 = fn(\DateTimeImmutable $d): bool => $d >= new \DateTimeImmutable('2000-01-01');
+
+    $unvalidated = Validator::isString()->transform($toDate)->satisfies($notBefore2000);
+    expect(fn() => $unvalidated->tryValidate('garbage'))->toThrow(\TypeError::class);
+
+    [$valid, , $errors] = Validator::isString()
+        ->date()
+        ->transform($toDate)
+        ->satisfies($notBefore2000)
+        ->tryValidate('garbage');
+    expect($valid)->toBeFalse();
+    expect($errors[0]->getCode())->toBe(ValidationCode::DATE);
+});
+
+it('should not let a by-reference callable change what the next satisfiesAll/Any/None() callable sees', function () {
+    $widen = static fn(float &$n): bool => $n > 0;
+    $isInt = static fn(int $n): bool => true;
+
+    expect(Validator::isInt()->satisfiesAll([$widen, $isInt, Validator::isInt()])->validate(3))->toBe(3);
+    expect(
+        Validator::isInt()
+            ->satisfiesAny([static fn(float &$n): bool => false, $isInt])
+            ->validate(3),
+    )
+        ->toBe(3);
+    expect(
+        Validator::isInt()
+            ->satisfiesNone([static fn(float &$n): bool => false, static fn(int $n): bool => false])
+            ->validate(3),
+    )
+        ->toBe(3);
 });

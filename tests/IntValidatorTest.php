@@ -177,17 +177,6 @@ it('should validate port numbers with coercion', function () {
     expect($validator->validate('65535'))->toBe(65_535);
 });
 
-it('should report INVALID_TYPE, not PORT, when transform() changes the type ahead of port()', function () {
-    $validator = Validator::isInt()
-        ->transform(fn() => 'oops')
-        ->port();
-
-    [$valid, , $errors] = $validator->tryValidate(80);
-
-    expect($valid)->toBeFalse();
-    expect($errors[0]->getCode())->toBe(\Lemmon\Validator\ValidationCode::INVALID_TYPE);
-});
-
 it('should reject port 0', function () {
     $validator = Validator::isInt()->port();
     $validator->validate(0);

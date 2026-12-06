@@ -344,7 +344,7 @@ $count = Validator::isString()
 - **Use `transform()`** for type changes (string → array, array → int)
 - **Null handling** - `pipe()` skips null values to avoid type errors, `transform()` skips null by default. Use `transform($fn, skipNull: false)` to process null values.
 
-`pipe()` does not check that your callable really returns the same type; a mismatch surfaces later as an `INVALID_TYPE` error from the next built-in rule. See [Core Concepts](core-concepts.md#pipe---same-type-sanitization).
+`pipe()` checks that each callable returns the same type it received. A step that changes the type is a bug in the schema and throws `LogicException`; use `transform()` for that step instead. See [Core Concepts](core-concepts.md#pipe---same-type-sanitization).
 
 ```php
 // Correct usage
@@ -356,6 +356,7 @@ $result = Validator::isArray()
 
 // Null handling: default behavior (skips null)
 $date = Validator::isString()
+    ->date()
     ->transform(fn($v) => DateTime::createFromFormat('Y-m-d', $v))
     ->validate(null); // Returns: null (transform skipped, safe)
 

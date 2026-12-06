@@ -42,3 +42,12 @@ it('should treat negative divisors as their positive equivalent', function () {
     expect(Validator::isInt()->multipleOf(-3)->validate(9))->toBe(9);
     expect(Validator::isFloat()->multipleOf(-0.5)->validate(1.5))->toBe(1.5);
 });
+
+it('should clamp a float to integer bounds and return a float', function () {
+    $validator = Validator::isFloat()->clampToRange(0, 100);
+
+    expect($validator->validate(101.5))->toBe(100.0);
+    expect($validator->validate(-0.5))->toBe(0.0);
+    expect($validator->validate(50.5))->toBe(50.5);
+    expect(Validator::isInt()->clampToRange(0, 100)->validate(150))->toBe(100);
+});

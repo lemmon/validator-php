@@ -8,7 +8,6 @@ All notable changes to this project will be documented in this file.
 
 - Corrected documentation that described behavior the library does not have. These corrections
   changed no code; the docs now state what the code did at the time:
-  - `pipe()` is described as same-type sanitization by convention; its result is not type-checked
   - `nullifyEmpty()` is a pipeline step that runs after the type check, so it cannot rescue `''` on
     numeric or boolean validators; `coerce()` alone is what makes those form-safe
   - rules are skipped for `null`, so "required when" rules belong on the enclosing schema; the
@@ -63,6 +62,32 @@ All notable changes to this project will be documented in this file.
 - **BREAKING:** `passthrough()` no longer copies an input key that names one of the schema's output
   keys. With `'service_id' => ...->outputKey('service')`, an input `service` was copied unvalidated
   into the `service` slot whenever `service_id` was absent; it is now dropped
+- **BREAKING:** `pipe()` now enforces the same type. Each step must return the same kind of value
+  it received (string, int, float, bool, array, or object), or `null`. A float step's int result
+  (`max($v, 0)`) is widened back to float; an int step's float result (`$n / 2`, `round()`,
+  overflow) is a type change. A step that changes the type throws `LogicException` out of `validate()` and `tryValidate()`: it is
+  a bug in the schema, not in the input. `Validator::isInt()->pipe('strval')` used to return
+  `'5'`; move such a step to `transform()`. A step whose result depends on the input
+  (`base64_decode($s, true)` returning `false` on bad input) now throws on that input, so validate
+  it first (`base64()`). `clampToRange()` on a float now returns a float bound (`100.0`, not
+  `100`), and its value is typed like the other numeric rules
+- **BREAKING:** `pipe()` no longer drops string keys. A step that receives a list is reindexed
+  only when it returns an array whose keys are all integers. A non-empty list that comes back with
+  a string key throws `LogicException`: the same step on numeric data would lose its keys, so
+  build maps in `transform()`. `isAssociative()` and `isObject()` never reindex, so a map emptied by a
+  `transform()` keeps the keys a later `pipe()` adds. Reindexing now follows each step's input
+  rather than the validator's type, so it also applies to a list passing through a combinator's
+  `pipe()` (`Validator::anyOf([...])->pipe('array_filter')`)
+- **BREAKING:** a rule given a value of the wrong type (a built-in rule or a typed `satisfies()`
+  callable after a `transform()` that changed the type) now throws `TypeError` instead of failing
+  with `INVALID_TYPE` and the `actual` param. `INVALID_TYPE` now only reports the validator's own
+  type check and always carries `expected`. Fix the schema so each rule receives the type it
+  declares; a `transform()` that can fail on bad input (`createFromFormat()` returning `false`)
+  must come after the rule that rejects that input (`date()`)
+- Removed the internal `PipelineContext` class and the protected `getValidatorType()` hook. A
+  subclass that implements `getValidatorType()` keeps working, since the method is simply no
+  longer called, unless it marks the method `#[\Override]`: that now fails when the class loads.
+  Remove the obsolete method
 - Updated the Composer and npm development dependencies (Mago 1.64, PHPStan 2.4, Pest 4.7,
   Prettier 3.10, lint-staged 17.6) and raised their constraint floors to the tested minors;
   updated the CI workflow to `actions/checkout` v7, `actions/setup-node` v7, and `actions/cache` v6
@@ -71,10 +96,6 @@ All notable changes to this project will be documented in this file.
 
 - `uuid()`, `time()`, `hex()`, and `base64()` no longer accept a value with a trailing newline
   (`"ff\n"`); their patterns let `$` match before a final newline
-- A `TypeError` from a bug inside a `satisfies()` rule is no longer reported as `INVALID_TYPE` when
-  the failing call compiles to an opcode, such as a fully qualified `\count()` or `\strlen()`. Such
-  calls push no stack frame, so they looked like a type mismatch on the rule itself; the error now
-  propagates like any other bug in a rule
 - `Validator::isObject()->coerce()->passthrough()` no longer crashes with an uncaught `Error` when
   an undeclared input key starts with a NUL byte (possible in decoded JSON such as
   `{"\u0000x": 1}`); such a key cannot be a property name and is dropped

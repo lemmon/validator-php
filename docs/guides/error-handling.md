@@ -135,14 +135,14 @@ constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or messag
 
 ### Core
 
-| Code           | Emitted by                                                                                                                                                                                                      | Params                                                                                                                                                                                                  |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `REQUIRED`     | `required()` when the value is null                                                                                                                                                                             | —                                                                                                                                                                                                       |
-| `INVALID_TYPE` | a validator's own type check; also a rule with a native parameter type (a built-in constraint, or a typed `satisfies()` callable) when a preceding `transform()` or `pipe()` hands it a value of the wrong type | `expected` for a validator's type check (see below); `actual` (the value's runtime type, e.g. `'string'`, `'int'`, `'array'`) for the rule-mismatch case. An error carries one or the other, never both |
-| `IN`           | `in()`                                                                                                                                                                                                          | `allowed` (array)                                                                                                                                                                                       |
-| `CONST`        | `const()`                                                                                                                                                                                                       | `expected`                                                                                                                                                                                              |
-| `ENUM`         | `enum()`                                                                                                                                                                                                        | `allowed` (array of backed values or case names)                                                                                                                                                        |
-| `CUSTOM`       | `satisfies()` (default)                                                                                                                                                                                         | as supplied                                                                                                                                                                                             |
+| Code           | Emitted by                          | Params                                           |
+| -------------- | ----------------------------------- | ------------------------------------------------ |
+| `REQUIRED`     | `required()` when the value is null | —                                                |
+| `INVALID_TYPE` | a validator's own type check        | `expected` (see below)                           |
+| `IN`           | `in()`                              | `allowed` (array)                                |
+| `CONST`        | `const()`                           | `expected`                                       |
+| `ENUM`         | `enum()`                            | `allowed` (array of backed values or case names) |
+| `CUSTOM`       | `satisfies()` (default)             | as supplied                                      |
 
 `INVALID_TYPE` reports these `expected` values:
 

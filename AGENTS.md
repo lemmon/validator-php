@@ -13,7 +13,7 @@ Core validation logic lives in `src/Lemmon/Validator/`. Tests in `tests/` follow
 ## Design Notes
 
 - `ValidationError` is the source of truth for structured errors; `ValidationCode` is the stable-code catalog.
-- `PipelineStep` and `PipelineContext` are internal, not public API.
+- `PipelineStep` is internal, not public API.
 - `MixedValidator` is the type-agnostic base the static combinators (`allOf`, `anyOf`, `not`) build on.
 - Compose behavior with `satisfies()` rather than adding new validator types; users subclass a concrete validator only when they need their own fluent methods (see `docs/guides/custom-validation.md`).
 
