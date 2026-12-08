@@ -95,8 +95,9 @@ trait SchemaValidatorOptionsTrait
      * Builds an {@see ValidationCode::UNRECOGNIZED_KEY} error for every input key not declared
      * in the schema; returns an empty list unless {@see strict()} is enabled.
      *
-     * Takes the input container rather than its keys so the default (non-strict) path never
-     * enumerates input members -- undeclared keys cost nothing unless strict mode asks for them.
+     * Takes the input container (or a stdClass's members, already read with get_object_vars())
+     * rather than its keys, so a caller that has not enumerated the input pays nothing for it
+     * unless strict mode asks for them.
      *
      * @param array<int|string, mixed>|\stdClass $input
      * @return list<ValidationError>

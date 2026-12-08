@@ -244,9 +244,14 @@ class ArrayValidator extends FieldValidator
     {
         return static function (array $value) use ($valueOrValidator): bool {
             if ($valueOrValidator instanceof FieldValidator) {
+                // Fail closed: a null item, or one the operand turns into null, is not a match,
+                // even though the operand itself skips null
                 foreach ($value as $item) {
-                    [$valid] = $valueOrValidator->tryValidate($item);
-                    if ($valid) {
+                    if ($item === null) {
+                        continue;
+                    }
+                    [$valid, $data] = $valueOrValidator->tryValidate($item);
+                    if ($valid && $data !== null) {
                         return true;
                     }
                 }

@@ -433,6 +433,24 @@ it('should snapshot schema validators so later mutations do not leak', function 
     expect($result->n)->toBe(50);
 });
 
+it('should treat non-public and uninitialized properties of stdClass subclasses as missing', function () {
+    $input = new class extends \stdClass {
+        public string $name = 'Ann';
+        public string $unset;
+        protected int $internal = 1;
+        private string $secret = 'hidden';
+    };
+
+    $result = Validator::isObject([
+        'name' => Validator::isString(),
+        'unset' => Validator::isString(),
+        'internal' => Validator::isInt()->default(0),
+        'secret' => Validator::isString(),
+    ])->validate($input);
+
+    expect($result)->toEqual((object) ['name' => 'Ann', 'internal' => 0]);
+});
+
 it('should drop an undeclared key starting with a NUL byte under passthrough() instead of crashing', function () {
     $input = json_decode('{"\u0000abc":1,"name":"x"}', true);
 

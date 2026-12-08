@@ -225,6 +225,7 @@ trait NumericConstraintsTrait
      * @param int|float $min Minimum allowed value.
      * @param int|float $max Maximum allowed value.
      * @return static
+     * @throws \InvalidArgumentException When min exceeds max
      */
     public function clampToRange(int|float $min, int|float $max): static
     {
@@ -235,7 +236,15 @@ trait NumericConstraintsTrait
         // Typed like the other numeric rules: after a transform() that changed the type, a
         // non-number is a schema bug (TypeError), not something to compare loosely. A float
         // clamped to an int bound comes back as a float through pipe().
-        return $this->pipe(static function (int|float $value) use ($min, $max): int|float {
+        $floatBound = is_float($min) || is_float($max);
+
+        return $this->pipe(static function (int|float $value) use ($min, $max, $floatBound): int|float {
+            // A clamped value is the bound itself, so a float bound would turn an int into a float.
+            // Checked on every int, not only out of range, so the schema bug shows on the first run;
+            // checked here rather than when built, because a transform() may hand this step a float.
+            if ($floatBound && is_int($value)) {
+                throw new \LogicException('clampToRange() received an int but has a float bound; use integer bounds');
+            }
             if ($value < $min) {
                 return $min;
             }

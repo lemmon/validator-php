@@ -58,13 +58,18 @@ class ObjectValidator extends FieldValidator
         /** @var array<ValidationError> $errors */
         $errors = [];
 
+        // Initialized public properties only, as in strict(), passthrough(), and AssociativeValidator:
+        // on a stdClass subclass, property_exists() also sees private, protected, and uninitialized
+        // typed properties, and reading one throws Error
+        $vars = \get_object_vars($value);
+
         foreach ($this->schema as $fieldKey => $validator) {
             // A numeric-string schema key ("2") normalizes to an int array key, but stdClass
-            // property names are always strings -- property_exists() and tryValidate() require it.
+            // property names are always strings -- tryValidate() requires it.
             $fieldKeyName = (string) $fieldKey;
 
-            // Get field value (null if not present)
-            $fieldValue = property_exists($value, $fieldKeyName) ? $value->{$fieldKeyName} : null;
+            $wasProvided = \array_key_exists($fieldKey, $vars);
+            $fieldValue = $wasProvided ? $vars[$fieldKey] : null;
 
             [$valid, $validatedFieldValue, $fieldErrors] = $validator->tryValidate(
                 $fieldValue,
@@ -82,23 +87,20 @@ class ObjectValidator extends FieldValidator
             }
 
             // Include fields that were provided in input OR have default values applied
-            $wasProvided = property_exists($value, $fieldKeyName);
-            $hasDefault = $validator->hasDefault;
-
-            if ($wasProvided || $hasDefault) {
+            if ($wasProvided || $validator->hasDefault) {
                 $dataKey = $validator->outputKey ?? $fieldKey;
                 $data->{$dataKey} = $validatedFieldValue;
             }
         }
 
-        $errors = [...$errors, ...$this->unrecognizedKeyErrors($value)];
+        $errors = [...$errors, ...$this->unrecognizedKeyErrors($vars)];
 
         if ($errors !== []) {
             throw new ValidationException($errors);
         }
 
         if ($this->passthrough) {
-            foreach (\get_object_vars($value) as $inputKey => $rawValue) {
+            foreach ($vars as $inputKey => $rawValue) {
                 if (\array_key_exists($inputKey, $this->schema) || \array_key_exists($inputKey, $this->outputKeys)) {
                     continue;
                 }

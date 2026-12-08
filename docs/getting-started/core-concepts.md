@@ -72,8 +72,9 @@ continues through the chain unchanged: coercion, transformations, and defaults c
 operand do not affect the output. `required()` on an operand does not make the outer value
 required, because the outer rule is skipped for `null` and the operand never sees a missing value;
 call `required()` on the combinator itself. (It still applies to whatever the operand itself
-evaluates: a `null` item checked by `contains()`, or a value the operand's own coercion turns into
-`null`.)
+evaluates, such as a value the operand's own coercion turns into `null`.) `contains()` never counts
+a `null` item as a match, nor an item the operand turns into `null`, so its operand needs no
+`required()`.
 
 ## Type-Specific Validators
 

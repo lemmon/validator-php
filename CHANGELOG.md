@@ -70,7 +70,9 @@ All notable changes to this project will be documented in this file.
   `'5'`; move such a step to `transform()`. A step whose result depends on the input
   (`base64_decode($s, true)` returning `false` on bad input) now throws on that input, so validate
   it first (`base64()`). `clampToRange()` on a float now returns a float bound (`100.0`, not
-  `100`), and its value is typed like the other numeric rules
+  `100`), and its value is typed like the other numeric rules. `clampToRange()` with a float bound
+  now throws `LogicException` whenever it receives an int, in range or not, since a clamped int
+  would come back as that float; use integer bounds on `isInt()`
 - **BREAKING:** `pipe()` no longer drops string keys. A step that receives a list is reindexed
   only when it returns an array whose keys are all integers. A non-empty list that comes back with
   a string key throws `LogicException`: the same step on numeric data would lose its keys, so
@@ -84,6 +86,9 @@ All notable changes to this project will be documented in this file.
   type check and always carries `expected`. Fix the schema so each rule receives the type it
   declares; a `transform()` that can fail on bad input (`createFromFormat()` returning `false`)
   must come after the rule that rejects that input (`date()`)
+- **BREAKING:** `contains(validator)` no longer counts a `null` item, or an item the operand turns
+  into `null` (`''` under `isInt()->coerce()`), as a match. The operand skipped `null`, so
+  `contains(Validator::isString()->email())` accepted `[null]` unless the operand was `required()`
 - Removed the internal `PipelineContext` class and the protected `getValidatorType()` hook. A
   subclass that implements `getValidatorType()` keeps working, since the method is simply no
   longer called, unless it marks the method `#[\Override]`: that now fails when the class loads.
@@ -99,6 +104,15 @@ All notable changes to this project will be documented in this file.
 - `Validator::isObject()->coerce()->passthrough()` no longer crashes with an uncaught `Error` when
   an undeclared input key starts with a NUL byte (possible in decoded JSON such as
   `{"\u0000x": 1}`); such a key cannot be a property name and is dropped
+- `date()` and `datetime()` now parse in UTC, so whether a value is accepted no longer depends on
+  the server's default time zone; a wall-clock time inside a DST gap (`2024-03-31T02:30:00` under
+  `Europe/Bratislava`) was rejected. A zone in the format or the input still applies
+- `date()` and `datetime()` now fail with `DATE` / `DATETIME` on a string containing a NUL byte
+  instead of letting a `ValueError` from `DateTime::createFromFormat()` escape `validate()` and
+  `tryValidate()`
+- `Validator::isObject()` no longer crashes with an uncaught `Error` when a schema field names a
+  private, protected, or uninitialized typed property of a `stdClass` subclass; like `strict()`,
+  `passthrough()`, and `isAssociative()`, it reads initialized public properties only
 
 ## [0.19.0] - 2026-11-15
 

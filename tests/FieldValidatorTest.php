@@ -942,6 +942,42 @@ it('should apply default before required check for null input', function () {
     expect($validator->validate('actual'))->toBe('actual');
 });
 
+describe('default() returns the value as given', function () {
+    it('should not coerce, pipe, or validate the default', function () {
+        expect(Validator::isInt()->coerce()->default('5')->validate(null))->toBe('5');
+        expect(Validator::isString()->pipe('strtoupper')->default('abc')->validate(null))->toBe('abc');
+        expect(Validator::isInt()->min(10)->default(1)->validate(null))->toBe(1);
+        expect(
+            Validator::isInt()
+                ->coerce()
+                ->min(10)
+                ->defaultUsing(static fn(): string => '1')
+                ->validate(null),
+        )
+            ->toBe('1');
+    });
+
+    it('should replace an explicit null as well as a missing key', function () {
+        $schema = Validator::isAssociative(['level' => Validator::isInt()->default(3)]);
+
+        expect($schema->validate([]))->toBe(['level' => 3]);
+        expect($schema->validate(['level' => null]))->toBe(['level' => 3]);
+
+        $object = Validator::isObject(['level' => Validator::isInt()->default(3)]);
+
+        expect($object->validate((object) []))->toEqual((object) ['level' => 3]);
+        expect($object->validate((object) ['level' => null]))->toEqual((object) ['level' => 3]);
+    });
+
+    it('should not cascade nested field defaults into a schema default', function () {
+        $schema = Validator::isAssociative([
+            'status' => Validator::isString()->default('active'),
+        ])->default([]);
+
+        expect($schema->validate(null))->toBe([]);
+    });
+});
+
 it('should apply default after pipeline nullifies value', function () {
     $validator = Validator::isString()
         ->pipe('trim')

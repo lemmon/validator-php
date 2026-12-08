@@ -323,6 +323,12 @@ $result = $validator->validate([-1, 0, 5, -2]); // Valid (contains positive inte
 $validator->validate([-1, 0, -2]); // Throws ValidationException (no positive integers)
 ```
 
+With a validator, a `null` item never counts as a match, even though the validator on its own skips `null` (`contains(null)`, a literal, still matches a `null` item):
+
+```php
+Validator::isArray()->contains(Validator::isString()->email())->validate([null]); // Throws ValidationException
+```
+
 ### Combining Contains with Item Validation
 
 ```php

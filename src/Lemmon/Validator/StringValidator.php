@@ -198,10 +198,7 @@ class StringValidator extends FieldValidator
     public function datetime(string $format = 'Y-m-d\TH:i:s', ?string $message = null): static
     {
         return $this->satisfies(
-            static function (string $value) use ($format): bool {
-                $date = \DateTime::createFromFormat($format, $value);
-                return $date !== false && $date->format($format) === $value;
-            },
+            static fn(string $value): bool => self::matchesDateFormat($format, $value),
             $message ?? "Value must be a valid datetime in format '{$format}'",
             ValidationCode::DATETIME,
             ['format' => $format],
@@ -211,14 +208,25 @@ class StringValidator extends FieldValidator
     public function date(string $format = 'Y-m-d', ?string $message = null): static
     {
         return $this->satisfies(
-            static function (string $value) use ($format): bool {
-                $date = \DateTime::createFromFormat($format, $value);
-                return $date !== false && $date->format($format) === $value;
-            },
+            static fn(string $value): bool => self::matchesDateFormat($format, $value),
             $message ?? "Value must be a valid date in format '{$format}'",
             ValidationCode::DATE,
             ['format' => $format],
         );
+    }
+
+    private static function matchesDateFormat(string $format, string $value): bool
+    {
+        // createFromFormat() throws ValueError on a NUL byte; client input must fail, not crash
+        if (str_contains($value, "\0")) {
+            return false;
+        }
+
+        // Parse in UTC so the answer does not depend on the server's zone: in a zone with DST, a
+        // wall-clock time inside the spring-forward gap shifts and fails the round trip. A zone in
+        // the format or the input still overrides it.
+        $date = \DateTime::createFromFormat($format, $value, new \DateTimeZone('UTC'));
+        return $date !== false && $date->format($format) === $value;
     }
 
     public function hostname(?string $message = null): static

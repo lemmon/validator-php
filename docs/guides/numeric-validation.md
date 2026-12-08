@@ -188,6 +188,13 @@ $normalized = Validator::isFloat()->clampToRange(-1.0, 1.0);
 $normalized->validate(2.0); // Returns: 1.0
 ```
 
+A clamped value is the bound itself, so `isInt()` needs integer bounds. A float bound (`1e3` and `100 / 3` are floats too) throws `LogicException` on every validation:
+
+```php
+Validator::isInt()->clampToRange(0, 1e3)->validate(5);  // Throws LogicException
+Validator::isInt()->clampToRange(0, 1000)->validate(5); // Returns: 5
+```
+
 ## Type Coercion
 
 ### Integer Coercion

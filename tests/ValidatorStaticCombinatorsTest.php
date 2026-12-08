@@ -209,6 +209,39 @@ describe('Validator Static Logical Combinators', function () {
         });
     });
 
+    describe('validators as operands', function () {
+        it('should return the outer value, not the operand output', function () {
+            expect(Validator::anyOf([Validator::isInt()->coerce()])->validate('5'))->toBe('5');
+            expect(Validator::allOf([Validator::isString()->pipe('trim')])->validate(' a '))->toBe(' a ');
+            expect(Validator::isString()->satisfies(Validator::isString()->pipe('strtoupper'))->validate('abc'))
+                ->toBe('abc');
+            expect(Validator::isArray()->contains(Validator::isInt()->coerce())->validate(['5']))->toBe(['5']);
+            expect(Validator::anyOf([Validator::isInt()->coerce()->default(0)])->validate(''))->toBe('');
+        });
+
+        it('should not make the outer value required through a required operand', function () {
+            expect(Validator::anyOf([Validator::isInt()->required()])->validate(null))->toBeNull();
+            expect(Validator::isString()->satisfies(Validator::isString()->required())->validate(null))
+                ->toBeNull();
+        });
+
+        it('should apply a required operand to what the operand itself evaluates', function () {
+            // The operand's own coercion turns '' into null, which its required() then rejects
+            expect(fn() => Validator::anyOf([Validator::isInt()->coerce()->required()])->validate(''))
+                ->toThrow(ValidationException::class);
+        });
+
+        it('should never count a null item, or one the operand nullifies, as a contains() match', function () {
+            $contains = Validator::isArray()->contains(Validator::isInt());
+            expect(fn() => $contains->validate([null]))->toThrow(ValidationException::class);
+            expect($contains->validate([null, 1]))->toBe([null, 1]);
+
+            $coerced = Validator::isArray()->contains(Validator::isInt()->coerce());
+            expect(fn() => $coerced->validate(['']))->toThrow(ValidationException::class);
+            expect($coerced->validate(['', '5']))->toBe(['', '5']);
+        });
+    });
+
     describe('complex combinations', function () {
         it('should work with nested logical combinators', function () {
             $validator = Validator::anyOf([
@@ -236,10 +269,9 @@ describe('Validator Static Logical Combinators', function () {
                     Validator::isString()->uuid(),
                 ]),
                 'name' => Validator::allOf([
-                    Validator::isString()->required(),
                     Validator::isString()->minLength(2),
                     Validator::isString()->maxLength(50),
-                ]),
+                ])->required(),
                 'status' => Validator::not(
                     Validator::isString()->in(['banned', 'suspended']),
                     'User cannot have banned or suspended status',

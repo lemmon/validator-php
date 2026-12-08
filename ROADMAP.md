@@ -87,21 +87,23 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 - **`isBool()->coerce()` vocabulary: confirmed closed** at `true`/`on`/`1` and `false`/`off`/`0`, case-insensitive, plus the integers `1`/`0`. Floats (`1.0`, `0.0`) are no longer converted, matching `isInt()` and `isString()`, which also refuse floats. Adding `yes`/`no` later would be backward compatible.
 - **Done when:** `tests/CoercionMatrixTest.php` pins every row of the matrix, including the rejected inputs (done), and the 0.20 changelog carries the migration notes.
 
-### 1.6 Validators as operands
+### 1.6 Validators as operands — decided
 
-- **Today:** a validator passed to `satisfies()`, `satisfiesAny/All/None()`, `contains()`, or the static combinators is a pass/fail check. The outer value is returned unchanged, so `Validator::anyOf([Validator::isInt()->coerce()])->validate('5')` returns the string `'5'`. `required()` on an operand does not make the outer value required, because the outer rule is skipped for null; it still applies to what the operand itself evaluates (a null item under `contains()`, or a value the operand's own coercion turns into null).
+- **Assertion semantics: confirmed**, including `Validator::anyOf()`. Pinned by `tests/ValidatorStaticCombinatorsTest.php` (validators as operands).
+- **`contains()` and null items: rejected.** A null item, or one the operand turns into null, never counts as a match. The operand skipped null, so `contains(isString()->email())` accepted `[null]` unless the operand was `required()`. Lands in 0.20.
+- **Was:** a validator passed to `satisfies()`, `satisfiesAny/All/None()`, `contains()`, or the static combinators is a pass/fail check. The outer value is returned unchanged, so `Validator::anyOf([Validator::isInt()->coerce()])->validate('5')` returns the string `'5'`. `required()` on an operand does not make the outer value required, because the outer rule is skipped for null; it still applies to what the operand itself evaluates (a null item under `contains()`, or a value the operand's own coercion turns into null).
 - **Why now:** `anyOf()` is the natural way to express a union, and users will expect the matching branch's output (as Zod and Valibot unions return). Changing the return value after 1.0 is breaking.
-- **Recommendation:** keep assertion semantics everywhere, including `Validator::anyOf()`. Returning the matching branch's output would need rules for ties, ordering, and nested errors; a union that transforms is better written as an explicit `transform()` after the check. The behavior is documented; pin it with a test and close the item.
+- **Why assertion:** returning the matching branch's output would need rules for ties, ordering, and nested errors; a union that transforms is better written as an explicit `transform()` after the check.
 
 ### 1.7 Rule invocation — decided
 
 - **Surplus arguments: confirmed.** Every rule is called with three arguments. PHP's built-in functions reject surplus arguments, so `satisfies('ctype_digit')` throws `ArgumentCountError`; wrapping a built-in in a closure is one line, and arity detection would add reflection for a convenience. `pipe('trim')` works because transformations pass one argument.
 - **A rule given the wrong type: a developer error.** A rule whose parameter type rejects the value (a built-in rule or a typed `satisfies()` callable after a `transform()` that changed the type) throws `TypeError` out of `validate()` and `tryValidate()`, the same principle as 1.1. The stack-trace and message heuristic that turned such a `TypeError` into `INVALID_TYPE` is removed, and with it the `actual` param, so `INVALID_TYPE` always means the input failed the validator's own type check. Lands in 0.20.
 
-### 1.8 `default()` semantics
+### 1.8 `default()` semantics — decided
 
-- **Today:** a default is returned exactly as given — not coerced, validated, or piped. On a schema validator `->default([])` yields `[]`, not the nested fields' defaults. A default also replaces an explicit `null`, not only a missing key.
-- **Recommendation:** confirm "returned as given" and close the item. Cascading nested defaults can be added later as a separate, additive method if a real config needs it; it does not require changing `default()`.
+- **Returned as given: confirmed.** A default is not coerced, validated, or piped. On a schema validator `->default([])` yields `[]`, not the nested fields' defaults. A default also replaces an explicit `null`, not only a missing key. Pinned by `tests/FieldValidatorTest.php` (`default()` returns the value as given); no code change.
+- Cascading nested defaults can be added later as a separate, additive method if a real config needs it; it does not require changing `default()`.
 
 ### 1.9 Smaller contract points — decided
 
@@ -118,7 +120,7 @@ The matrix is documented in `docs/getting-started/core-concepts.md#coercion-refe
 These are additive in principle, but they exercise schema cloning, nested error paths, and validator composition harder than anything so far. Building them before the freeze lets any underlying problems they uncover be fixed while breaking changes are still cheap.
 
 - **`partial()`, `pick()`, `omit()`, `merge()`** for schema variations (PATCH requests, API versioning). Open questions: does `partial()` only drop `required()`, or also suppress `default()` (a PATCH must not fill in defaults for fields the client did not send)? How does `merge()` resolve conflicting postures (`strict()` vs. `passthrough()`) and duplicate keys? These need read access to a schema's fields, which is private today.
-- **`Validator::conditional($discriminator, [...])`** for polymorphic data (select a schema based on input). It depends on 1.4 (what the discriminator reads) and 1.6 (whether the selected branch produces the output). It is also the first-class answer to "required when", which rules cannot express because they skip null; today that is handled by a schema-level `satisfies()`.
+- **`Validator::conditional($discriminator, [...])`** for polymorphic data (select a schema based on input). It depends on 1.4 (what the discriminator reads). Whether the selected branch produces the output is that new method's own contract; 1.6 keeps `anyOf()` as an assertion and does not constrain it. It is also the first-class answer to "required when", which rules cannot express because they skip null; today that is handled by a schema-level `satisfies()`.
 - **`strictAll()`** — deferred until a real nested config needs it (the motivating config is flat, so `strict()` covers it). A recursive counterpart to `coerceAll()`, but not a straight copy: coercion has no opposite setting, while strictness does (`passthrough()`). Open question: when it reaches a nested schema that explicitly called `passthrough()` (e.g. opaque metadata via `isAssociative([])->passthrough()`), should it override that choice (breaking the author's intent) or respect it (each schema must then track whether its posture was set explicitly, state that `clone()` and the composition helpers would have to carry)? Settle alongside `merge()`, which faces the same posture-conflict question.
 
 Minimum before 1.0: `partial()` and `conditional()` at least as working prototypes, because they are the two that can force changes to existing behavior. `pick()`/`omit()`/`merge()` may follow in 1.x if the prototypes show they need nothing new from the core.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Lemmon\Validator\Base64Variant;
 use Lemmon\Validator\IpVersion;
 use Lemmon\Validator\UuidVariant;
+use Lemmon\Validator\ValidationCode;
 use Lemmon\Validator\ValidationException;
 use Lemmon\Validator\Validator;
 
@@ -164,6 +165,27 @@ it('should validate date formats', function () {
     expect($dateValidator->validate('2023-12-25'))->toBe('2023-12-25');
     $dateValidator->validate('invalid-date');
 })->throws(ValidationException::class, "Value must be a valid date in format 'Y-m-d'");
+
+it('should accept a datetime regardless of the server time zone, even inside a DST gap', function () {
+    $zone = date_default_timezone_get();
+    date_default_timezone_set('Europe/Bratislava');
+
+    try {
+        expect(Validator::isString()->datetime()->validate('2024-03-31T02:30:00'))->toBe('2024-03-31T02:30:00');
+    } finally {
+        date_default_timezone_set($zone);
+    }
+});
+
+it('should fail date() and datetime() on a NUL byte instead of crashing', function () {
+    [$valid, , $errors] = Validator::isString()->date()->tryValidate("2024-01-15\0");
+    expect($valid)->toBeFalse();
+    expect($errors[0]->getCode())->toBe(ValidationCode::DATE);
+
+    [$valid, , $errors] = Validator::isString()->datetime()->tryValidate("2024-01-15T10:30:00\0");
+    expect($valid)->toBeFalse();
+    expect($errors[0]->getCode())->toBe(ValidationCode::DATETIME);
+});
 
 it('should nullify empty string when nullifyEmpty is called', function () {
     $stringValidator = Validator::isString()->nullifyEmpty();

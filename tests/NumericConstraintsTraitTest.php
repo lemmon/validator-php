@@ -34,6 +34,19 @@ it('should throw when clamp is misconfigured', function () {
     Validator::isInt()->clampToRange(5, 1);
 })->throws(InvalidArgumentException::class, 'Minimum cannot be greater than maximum for clamp');
 
+it('should reject float clamp bounds for an int on every run, not only out of range', function () {
+    $message = 'clampToRange() received an int but has a float bound; use integer bounds';
+
+    expect(fn() => Validator::isInt()->clampToRange(0.0, 100)->tryValidate(50))
+        ->toThrow(LogicException::class, $message);
+    expect(fn() => Validator::isInt()->clampToRange(0, 100.0)->tryValidate(150))
+        ->toThrow(LogicException::class, $message);
+});
+
+it('should accept float clamp bounds once a transform() has made the value a float', function () {
+    expect(Validator::isInt()->transform('floatval')->clampToRange(0.5, 2.5)->validate(3))->toBe(2.5);
+});
+
 it('should throw when between is misconfigured', function () {
     Validator::isInt()->between(5, 1);
 })->throws(InvalidArgumentException::class, 'Minimum cannot be greater than maximum for between');

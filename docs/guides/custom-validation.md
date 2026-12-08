@@ -412,10 +412,11 @@ $validator->validate('  x '); // Returns: '  x ' (the operand's trim does not ch
   message and code (`CUSTOM`, `ANY_OF`, `ALL_OF`, or `NONE_OF`).
 - `required()` on an operand does not make the outer value required: the outer rule is skipped
   for `null`, so the operand never sees a missing value. Call `required()` on the outer validator.
-  It still applies to whatever the operand itself evaluates. `contains()` runs its operand against
-  each item, so `contains(Validator::isString()->required())` does not accept a `null` item; and
-  an operand whose own coercion or pipeline turns the value into `null` (an integer operand
-  coercing `''`, for instance) then fails its `required()`.
+  It still applies to whatever the operand itself evaluates: an operand whose own coercion or
+  pipeline turns the value into `null` (an integer operand coercing `''`, for instance) then fails
+  its `required()`.
+- `contains()` never counts a `null` item, or an item its operand turns into `null`, as a match,
+  so its operand needs no `required()`.
 
 ## Cross-Item Array Validation
 
