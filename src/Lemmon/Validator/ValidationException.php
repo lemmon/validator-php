@@ -28,8 +28,8 @@ class ValidationException extends \Exception
     /**
      * Returns the structured validation errors, optionally filtered to a single field.
      *
-     * Each error is a {@see ValidationError} carrying a path, code, message, and params, and is
-     * {@see \JsonSerializable} as `{path, code, message, params}`.
+     * Each error is a {@see ValidationError} carrying a path, segments, code, message, and params, and is
+     * {@see \JsonSerializable} as `{path, segments, code, message, params}`.
      *
      * The optional $path filters to a field and everything nested beneath it:
      * - `null` (default) returns every error, unfiltered.

@@ -10,6 +10,12 @@ namespace Lemmon\Validator;
  * These are part of the public contract: integrators match on them for programmatic handling
  * and i18n. Custom rules via {@see FieldValidator::satisfies()} default to {@see self::CUSTOM}
  * but may supply any string code.
+ *
+ * Naming rule: a length or size bound names the type it measures (STRING_TOO_SHORT,
+ * NUMBER_TOO_SMALL, ARRAY_TOO_FEW_ITEMS), because the same bound means characters, magnitude, or
+ * items depending on the type. Every other code names only the check (EMAIL, GREATER_THAN,
+ * NOT_EMPTY). Helpers that are aliases of a rule report that rule's code and params:
+ * positive() is gt(0), so it reports GREATER_THAN with `threshold: 0`.
  */
 final class ValidationCode
 {
@@ -52,8 +58,6 @@ final class ValidationCode
     public const GREATER_THAN = 'GREATER_THAN';
     public const LESS_THAN = 'LESS_THAN';
     public const MULTIPLE_OF = 'MULTIPLE_OF';
-    public const POSITIVE = 'POSITIVE';
-    public const NEGATIVE = 'NEGATIVE';
     public const PORT = 'PORT';
 
     // Array

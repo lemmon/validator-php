@@ -60,7 +60,7 @@ try {
     // Only root-level errors (those whose path is the empty string)
     $rootErrors = $e->getErrors('');
 
-    // Exception message: a JSON dump of the errors (path, code, message, params)
+    // Exception message: a JSON dump of the errors (path, segments, code, message, params)
     $message = $e->getMessage();
 }
 ```
@@ -109,8 +109,11 @@ foreach ($e->getErrors() as $error) {
 ```
 
 `ValidationError` implements `JsonSerializable`, so it serializes directly to
-`{ "path": ..., "code": ..., "message": ..., "params": ... }` for API responses. The JSON form
-carries the dotted `path` only; the exact segments are available in PHP through `getSegments()`.
+`{ "path": ..., "segments": ..., "code": ..., "message": ..., "params": ... }` for API responses.
+`path` is the dotted display form; `segments` is the exact list (integer indices as numbers), so a
+client can locate a field whose key contains a dot. An integer beyond ±2^53, which can only be a
+numeric map key such as a 64-bit ID, is written as a string so JavaScript cannot round it to a
+neighbouring key.
 
 ### Custom codes and message placeholders
 
@@ -133,6 +136,12 @@ Codes are stable across releases and exposed as constants on `ValidationCode`. M
 constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or message text. Custom
 `satisfies()` rules default to `CUSTOM` but may supply any code.
 
+Codes follow one naming rule. A length or size bound names the type it measures
+(`STRING_TOO_SHORT`, `NUMBER_TOO_SMALL`, `ARRAY_TOO_FEW_ITEMS`), because the same bound means
+characters, magnitude, or items depending on the type. Every other code names only the check
+(`EMAIL`, `GREATER_THAN`, `NOT_EMPTY`). A helper that is an alias of a rule reports that rule's code
+and params.
+
 ### Core
 
 | Code           | Emitted by                          | Params                                           |
@@ -146,17 +155,18 @@ constant (e.g. `ValidationCode::STRING_TOO_SHORT`), not the raw string or messag
 
 `INVALID_TYPE` reports these `expected` values:
 
-| `expected`          | Emitted by                                    |
-| ------------------- | --------------------------------------------- |
-| `string`            | `isString()`                                  |
-| `int`               | `isInt()`                                     |
-| `float`             | `isFloat()`, see below                        |
-| `bool`              | `isBool()`                                    |
-| `array`             | `isArray()` given a non-array                 |
-| `indexed_array`     | `isArray()` given an array that is not a list |
-| `associative_array` | `isAssociative()`                             |
-| `stdClass`          | `isObject()`                                  |
-| a class name        | `isInstance()`                                |
+| `expected`   | Emitted by                                         |
+| ------------ | -------------------------------------------------- |
+| `string`     | `isString()`                                       |
+| `int`        | `isInt()`                                          |
+| `float`      | `isFloat()`, see below                             |
+| `bool`       | `isBool()`                                         |
+| `list`       | `isArray()`, given a non-array or a non-list array |
+| `map`        | `isAssociative()`                                  |
+| `object`     | `isObject()`                                       |
+| a class name | `isInstance()`                                     |
+
+The set is closed: a new validator type would add a value, but these never change.
 
 `isFloat()` also reports `expected: float` for `NAN`, `INF`, `-INF`, and an integer too large to
 widen without losing precision.
@@ -211,21 +221,18 @@ Validator::isString()->minLength(8)->pattern('/[A-Z]/');
 
 ### Numeric
 
-| Code               | Emitted by                             | Params       |
-| ------------------ | -------------------------------------- | ------------ |
-| `NUMBER_TOO_SMALL` | `min()`, `gte()` (and `nonNegative()`) | `min`        |
-| `NUMBER_TOO_LARGE` | `max()`, `lte()` (and `nonPositive()`) | `max`        |
-| `NUMBER_BETWEEN`   | `between()`                            | `min`, `max` |
-| `GREATER_THAN`     | `gt()`                                 | `threshold`  |
-| `LESS_THAN`        | `lt()`                                 | `threshold`  |
-| `MULTIPLE_OF`      | `multipleOf()`                         | `divisor`    |
-| `POSITIVE`         | `positive()`                           | —            |
-| `NEGATIVE`         | `negative()`                           | —            |
-| `PORT`             | `port()` (int)                         | —            |
+| Code               | Emitted by                        | Params       |
+| ------------------ | --------------------------------- | ------------ |
+| `NUMBER_TOO_SMALL` | `min()`, `gte()`, `nonNegative()` | `min`        |
+| `NUMBER_TOO_LARGE` | `max()`, `lte()`, `nonPositive()` | `max`        |
+| `NUMBER_BETWEEN`   | `between()`                       | `min`, `max` |
+| `GREATER_THAN`     | `gt()`, `positive()`              | `threshold`  |
+| `LESS_THAN`        | `lt()`, `negative()`              | `threshold`  |
+| `MULTIPLE_OF`      | `multipleOf()`                    | `divisor`    |
+| `PORT`             | `port()` (int)                    | —            |
 
-Note the asymmetry between equivalent-looking rules: `gt(0)` reports `GREATER_THAN` with
-`threshold`, `positive()` reports `POSITIVE` without params, and `gte(0)` / `nonNegative()` report
-`NUMBER_TOO_SMALL` with `min`. Match on the code your schema actually uses.
+The sign helpers are aliases: `positive()` is `gt(0)` and reports `GREATER_THAN` with
+`threshold: 0`; `nonNegative()` is `gte(0)` and reports `NUMBER_TOO_SMALL` with `min: 0`.
 
 ### Array
 
@@ -278,8 +285,8 @@ Path matching rules:
 - **Field paths**: dot notation for nested fields (e.g. `'user.profile.email'`)
 - **Array items**: index notation (e.g. `'items.0'`, `'items.1'`)
 
-The dotted path is the primary display and serialization format. Internally, `ValidationError`
-stores exact segments and exposes them through `getSegments()`. Construct custom errors with a
+The dotted path is the display format. `ValidationError` also stores exact segments, exposed
+through `getSegments()` and serialized as `segments`. Construct custom errors with a
 segment list when a path cannot be represented losslessly as a dotted string:
 
 ```php
@@ -315,18 +322,21 @@ JSON output example:
   "errors": [
     {
       "path": "name",
+      "segments": ["name"],
       "code": "REQUIRED",
       "message": "Value is required",
       "params": {}
     },
     {
       "path": "email",
+      "segments": ["email"],
       "code": "EMAIL",
       "message": "Value must be a valid email address",
       "params": {}
     },
     {
       "path": "user.profile.phone",
+      "segments": ["user", "profile", "phone"],
       "code": "PATTERN",
       "message": "Invalid phone format",
       "params": { "pattern": "/^\\d{10}$/" }

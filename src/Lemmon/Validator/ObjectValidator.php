@@ -51,7 +51,7 @@ class ObjectValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!$value instanceof \stdClass) {
-            throw self::typeError('Input must be a stdClass object', 'stdClass');
+            throw self::typeError('Input must be a stdClass object', 'object');
         }
 
         $data = new \stdClass();

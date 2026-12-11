@@ -131,14 +131,14 @@ it('should reject associative arrays when coercing instead of dropping their key
     expect($errors)->toHaveCount(1);
     expect($errors[0]->getPath())->toBe('');
     expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
-    expect($errors[0]->getParams())->toBe(['expected' => 'indexed_array']);
+    expect($errors[0]->getParams())->toBe(['expected' => 'list']);
 });
 
 it('should reject a sparse list without coerce()', function () {
     [$valid, , $errors] = Validator::isArray()->tryValidate([0 => 'a', 2 => 'c']);
 
     expect($valid)->toBeFalse();
-    expect($errors[0]->getParams())->toBe(['expected' => 'indexed_array']);
+    expect($errors[0]->getParams())->toBe(['expected' => 'list']);
 });
 
 it('should validate the items of a reindexed sparse list by position', function () {

@@ -304,12 +304,12 @@ class ArrayValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_array($value)) {
-            throw self::typeError('Value must be an array', 'array');
+            throw self::typeError('Value must be an array', 'list');
         }
 
         // Check if it's a list (indexed array starting from 0)
         if (!array_is_list($value)) {
-            throw self::typeError('Value must be an indexed array (list)', 'indexed_array');
+            throw self::typeError('Value must be an indexed array (list)', 'list');
         }
 
         // Apply filterEmpty transformation if enabled

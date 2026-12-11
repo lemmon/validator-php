@@ -229,6 +229,7 @@ it('encodes the structured errors as the exception message', function () {
         expect($decoded)->toBe([
             [
                 'path' => '',
+                'segments' => [],
                 'code' => 'STRING_TOO_SHORT',
                 'message' => 'Value must be at least 5 characters long',
                 'params' => ['min' => 5],

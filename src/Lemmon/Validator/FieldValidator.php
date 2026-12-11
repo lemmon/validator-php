@@ -440,7 +440,8 @@ abstract class FieldValidator
     /**
      * Builds a root-level type-mismatch error ({@see ValidationCode::INVALID_TYPE}).
      *
-     * @param string $expected The expected type name (e.g. 'string', 'indexed_array').
+     * @param string $expected The expected type: one of the closed set string, int, float, bool,
+     *                         list, map, object, or (isInstance() only) the class name.
      */
     protected static function typeError(string $message, string $expected): ValidationException
     {

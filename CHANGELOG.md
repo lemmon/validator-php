@@ -29,6 +29,18 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **BREAKING:** `INVALID_TYPE` reports `expected` from a closed set: `isArray()` now reports `list`
+  (was `array` for a non-array and `indexed_array` for a non-list array), `isAssociative()` reports
+  `map` (was `associative_array`), and `isObject()` reports `object` (was `stdClass`). `string`,
+  `int`, `float`, `bool`, and the `isInstance()` class name are unchanged
+- **BREAKING:** `positive()` and `negative()` are now aliases of `gt(0)` and `lt(0)` and report
+  `GREATER_THAN` / `LESS_THAN` with `threshold: 0`, matching how `nonNegative()` and
+  `nonPositive()` already reported `gte(0)` / `lte(0)`. `ValidationCode::POSITIVE` and
+  `ValidationCode::NEGATIVE` are removed; match on `GREATER_THAN` / `LESS_THAN` instead
+- **BREAKING:** `ValidationError::jsonSerialize()` now includes `segments`, the exact path list
+  (integer indices as numbers, and an integer beyond ±2^53 as a string so JavaScript cannot round
+  it): `{path, segments, code, message, params}`. A client that compares
+  the whole error object, or rejects unknown fields, needs updating
 - **BREAKING:** `StringValidator::coerce()` now converts integers only. Booleans and floats are left
   unchanged and fail with `INVALID_TYPE`: `false` used to become `''` and pass `required()`, and a
   float rendered through PHP's `precision` ini setting. If your input really carries them, convert
@@ -51,7 +63,7 @@ All notable changes to this project will be documented in this file.
   floats into another type. Send `1`/`0` or `true`/`false` instead of `1.0`/`0.0`
 - **BREAKING:** `ArrayValidator::coerce()` now reindexes only arrays whose keys are all integers
   (sparse lists such as `[0 => 'a', 2 => 'c']`). An array with any non-numeric string key fails
-  with `INVALID_TYPE` (`expected: indexed_array`) instead of silently losing its keys. Numeric-string
+  with `INVALID_TYPE` (`expected: list`) instead of silently losing its keys. Numeric-string
   keys are stored by PHP as integers, so a map keyed by numeric IDs is still reindexed; validate
   such maps with `isAssociative()`. If you relied on
   flattening a map, pass `array_values($input)` explicitly

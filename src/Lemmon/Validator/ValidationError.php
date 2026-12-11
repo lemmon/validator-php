@@ -129,9 +129,13 @@ final readonly class ValidationError implements \JsonSerializable
      * return false, whatever key or value a rule put in the error.
      *
      * Params are an object (cast from the string-keyed array) so the JSON shape stays
-     * predictable -- an empty params map is `{}`, never `[]`.
+     * predictable -- an empty params map is `{}`, never `[]`. `segments` carries the exact path
+     * (integer indices as numbers), since the dotted `path` is ambiguous when a key contains a dot.
+     * An integer segment beyond +/-2^53 is written as a string: JavaScript would round it to a
+     * neighbouring key, and no list index is that large, so only a numeric map key (a 64-bit ID)
+     * is affected.
      *
-     * @return array{path: string, code: string, message: string, params: \stdClass}
+     * @return array{path: string, segments: list<int|string>, code: string, message: string, params: \stdClass}
      */
     public function jsonSerialize(): array
     {
@@ -142,6 +146,12 @@ final readonly class ValidationError implements \JsonSerializable
 
         return [
             'path' => $this->path,
+            'segments' => array_map(
+                static fn(int|string $segment): int|string => is_int($segment) && abs($segment) > (2 ** 53)
+                    ? (string) $segment
+                    : $segment,
+                $this->segments,
+            ),
             'code' => $this->code,
             'message' => $this->message,
             'params' => (object) $params,

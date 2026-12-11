@@ -168,12 +168,76 @@ it('serializes params as a JSON object, even when empty', function () {
     $noParams = new ValidationError('', ValidationCode::REQUIRED, 'Value is required');
 
     expect(json_encode($withParams))
-        ->toBe('{"path":"user.name","code":"STRING_TOO_SHORT","message":"too short","params":{"min":3}}');
+        ->toBe(
+            '{"path":"user.name","segments":["user","name"],"code":"STRING_TOO_SHORT","message":"too short","params":{"min":3}}',
+        );
 
     // Empty params must be {} (object), never [] -- keeps the API shape predictable
     expect(json_encode($noParams))
-        ->toBe('{"path":"","code":"REQUIRED","message":"Value is required","params":{}}');
+        ->toBe('{"path":"","segments":[],"code":"REQUIRED","message":"Value is required","params":{}}');
 });
+
+it('serializes exact segments where the dotted path is ambiguous', function () {
+    [, , $errors] = Validator::isAssociative([
+        'a.b' => Validator::isArray()->items(Validator::isInt()),
+    ])->tryValidate(['a.b' => [1, 'x']]);
+
+    $json = json_decode(json_encode($errors[0]), true);
+
+    expect($json['path'])->toBe('a.b.1');
+    expect($json['segments'])->toBe(['a.b', 1]);
+});
+
+it('serializes an integer segment beyond 2^53 as a string so JavaScript cannot round it', function () {
+    $error = new ValidationError([9_007_199_254_740_993, 9_007_199_254_740_992, 0], ValidationCode::CUSTOM, 'x');
+
+    expect(json_encode($error))->toContain('"segments":["9007199254740993",9007199254740992,0]');
+    expect($error->getSegments())->toBe([9_007_199_254_740_993, 9_007_199_254_740_992, 0]);
+});
+
+it('reports the sign helpers with the code and params of the rule they alias', function (
+    \Closure $build,
+    mixed $input,
+    string $code,
+    array $params,
+) {
+    [, , $errors] = $build()->tryValidate($input);
+
+    expect($errors[0]->getCode())->toBe($code);
+    expect($errors[0]->getParams())->toBe($params);
+})->with([
+    'positive()' => [fn() => Validator::isInt()->positive(), 0, ValidationCode::GREATER_THAN, ['threshold' => 0]],
+    'negative()' => [fn() => Validator::isInt()->negative(), 0, ValidationCode::LESS_THAN, ['threshold' => 0]],
+    'nonNegative()' => [
+        fn() => Validator::isFloat()->nonNegative(),
+        -0.5,
+        ValidationCode::NUMBER_TOO_SMALL,
+        ['min' => 0],
+    ],
+    'nonPositive()' => [
+        fn() => Validator::isFloat()->nonPositive(),
+        0.5,
+        ValidationCode::NUMBER_TOO_LARGE,
+        ['max' => 0],
+    ],
+]);
+
+it('reports expected from the closed type vocabulary', function (\Closure $build, mixed $input, string $expected) {
+    [, , $errors] = $build()->tryValidate($input);
+
+    expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
+    expect($errors[0]->getParams())->toBe(['expected' => $expected]);
+})->with([
+    'isString()' => [Validator::isString(...), 1, 'string'],
+    'isInt()' => [Validator::isInt(...), 'x', 'int'],
+    'isFloat()' => [Validator::isFloat(...), 'x', 'float'],
+    'isBool()' => [Validator::isBool(...), 'x', 'bool'],
+    'isArray() given a non-array' => [Validator::isArray(...), 'x', 'list'],
+    'isArray() given a map' => [Validator::isArray(...), ['a' => 1], 'list'],
+    'isAssociative()' => [Validator::isAssociative(...), 'x', 'map'],
+    'isObject()' => [Validator::isObject(...), 'x', 'object'],
+    'isInstance()' => [fn() => Validator::isInstance(\DateTimeInterface::class), 'x', \DateTimeInterface::class],
+]);
 
 it('records enum allowed values in params', function () {
     [, , $errors] = Validator::isString()->in(['a', 'b'])->tryValidate('c');

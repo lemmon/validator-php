@@ -57,18 +57,19 @@ To keep this from turning into an open-ended audit: an item is done once it has 
 - **Recommendation:** support exactly one pattern — subclass a concrete validator and build helpers from public methods — and nothing else. Mark all protected members `@internal`. Decide whether custom _types_ (a new `FieldValidator` subclass with its own `validateType()`) are supported; the default answer is no, use `isInstance()` or `satisfies()`. Normalize every fluent return type to `static`.
 - **Done when:** the guide, README, and class docblocks state the same rule, and return types are uniform.
 
-### 1.3 Error contract audit
+### 1.3 Error contract — decided
 
-Codes, param names, and the JSON shape become integration contracts at 1.0. The catalog is documented in `docs/guides/error-handling.md`; the following inconsistencies need one deliberate pass.
+Codes, param names, and the JSON shape become integration contracts at 1.0. The catalog is documented in `docs/guides/error-handling.md`. Each point is now decided; the breaking ones land in 0.20:
 
-- **Code naming.** Format codes are unprefixed (`EMAIL`, `URL`, `UUID`) while size codes carry a type prefix (`STRING_TOO_SHORT`, `ARRAY_TOO_FEW_ITEMS`). `NOT_EMPTY` is shared by strings and arrays while length codes are split per type, and `notEmpty()` on an array reports `NOT_EMPTY` where `minItems(1)` reports `ARRAY_TOO_FEW_ITEMS`. Pick one rule and apply it once. (All codes stay UPPER_SNAKE string constants on `ValidationCode`.)
-- **`INVALID_TYPE` params.** Resolved by 1.7: the rule-mismatch case that carried `actual` is gone, so every `INVALID_TYPE` carries `expected` only.
-- **`expected` vocabulary.** `isArray()` reports `array` for a non-array and `indexed_array` for a non-list array; `isObject()` reports `stdClass`; `isAssociative()` reports `associative_array`. Fix the vocabulary and document it as closed.
-- **Numeric family.** `gt(0)` → `GREATER_THAN {threshold}`, `positive()` → `POSITIVE {}`, `gte(0)` and `nonNegative()` → `NUMBER_TOO_SMALL {min}`. Decide whether the sign helpers are aliases of the comparison rules (same code and params) or distinct rules.
-- **Param names.** `min`/`max`, `threshold`, `length`, `divisor`, `variant`, `version`, `expected`, `allowed`, `value`, `field`, `others`, `key`. Confirm each, and decide whether enum-valued params report the case name (today) or the backed value.
-- **`segments` in the JSON shape.** `jsonSerialize()` emits `{path, code, message, params}`, so API consumers receive only the ambiguous dotted path even though `getSegments()` exists precisely because dotted paths are ambiguous. Adding the field after 1.0 changes the serialized contract; decide before.
-- **Operand errors.** `anyOf`/`allOf`/`not` and `satisfies(validator)` discard the operand's errors and report one `ANY_OF`/`ALL_OF`/`NONE_OF`/`CUSTOM` error with empty params. Confirm this, or carry the operand errors in params.
-- **Exception message.** `ValidationException::getMessage()` is a pretty-printed JSON dump of every error, including params that may hold submitted values. State that its format is not contract.
+- **Code naming: confirmed, with the rule written down.** A length or size bound names the type it measures (`STRING_TOO_SHORT`, `NUMBER_TOO_SMALL`, `ARRAY_TOO_FEW_ITEMS`), because the same bound means characters, magnitude, or items depending on the type. Every other code names only the check (`EMAIL`, `GREATER_THAN`, `NOT_EMPTY`), so `NOT_EMPTY` stays shared by strings and arrays. Renaming codes would break every consumer's code-to-message map for no gain.
+- **`INVALID_TYPE` params.** Resolved by 1.7: every `INVALID_TYPE` carries `expected` only.
+- **`expected` vocabulary: closed.** `string`, `int`, `float`, `bool`, `list` (`isArray()`, for a non-array and a non-list array alike), `map` (`isAssociative()`), `object` (`isObject()`), or the class name (`isInstance()`). This replaces `array`, `indexed_array`, `associative_array`, and `stdClass`.
+- **Numeric family: aliases.** `positive()` and `negative()` are `gt(0)` and `lt(0)` and report `GREATER_THAN` / `LESS_THAN` with `threshold: 0`, as `nonNegative()` and `nonPositive()` already reported `gte(0)` / `lte(0)`. The `POSITIVE` and `NEGATIVE` codes are removed.
+- **Param names: confirmed.** Inclusive bounds use `min`/`max`, exclusive comparisons `threshold`, and the rest (`length`, `divisor`, `variant`, `version`, `expected`, `allowed`, `value`, `field`, `others`, `key`, `format`, `pattern`) are each used for one meaning. Enum-valued params (`variant`, `version`) keep reporting the case name.
+- **`segments` in the JSON shape: added.** `jsonSerialize()` emits `{path, segments, code, message, params}`, so API consumers can locate a field whose key contains a dot. Adding a field after 1.0 would change the serialized contract.
+- **Operand errors: confirmed discarded.** `anyOf`/`allOf`/`not` report one `ANY_OF`/`ALL_OF`/`NONE_OF` error with empty params; `satisfies(validator)` reports one error with the caller's code and params (`CUSTOM` and none by default). The operand's own errors never appear. Carrying nested errors would need its own design (which branch, which paths) and can be added later under a new param without changing these codes.
+- **Exception message: not contract.** `ValidationException::getMessage()` is a JSON dump for logs and may change; integrations read `getErrors()`.
+- **Done when:** the code, `expected`, alias, and JSON-shape decisions are pinned by tests (done) and the 0.20 changelog carries the migration notes (done).
 
 ### 1.4 Rule context: `$key` and `$input`
 

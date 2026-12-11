@@ -220,7 +220,7 @@ $result = $validator->validate([0 => 'first', 2 => 'third']);
 $validator->validate(['key1' => 'value1', 'key2' => 'value2']); // Throws ValidationException
 ```
 
-This suits form input such as `tags[3]=a&tags[7]=b`. Dropping the keys of a map would lose data, so an array with any non-numeric string key fails with `INVALID_TYPE` (`expected: indexed_array`). Objects are never converted.
+This suits form input such as `tags[3]=a&tags[7]=b`. Dropping the keys of a map would lose data, so an array with any non-numeric string key fails with `INVALID_TYPE` (`expected: list`). Objects are never converted.
 
 PHP stores numeric-string keys as integers, so a map keyed by numeric IDs, such as `json_decode('{"101": "Alice", "205": "Bob"}', true)`, looks exactly like a sparse list: `coerce()` reindexes it to `['Alice', 'Bob']` and the IDs are lost. Validate such maps with `isAssociative()` instead.
 

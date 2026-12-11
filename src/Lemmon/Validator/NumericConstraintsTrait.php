@@ -168,37 +168,32 @@ trait NumericConstraintsTrait
     }
 
     /**
-     * Validates that the value is positive (greater than zero).
+     * Validates that the value is positive (greater than zero). An alias of gt(0): it reports
+     * {@see ValidationCode::GREATER_THAN} with `threshold: 0`.
      *
      * @param ?string $message Custom error message.
      * @return static
      */
     public function positive(?string $message = null): static
     {
-        return $this->satisfies(
-            static fn(int|float $value): bool => $value > 0,
-            $message ?? 'Value must be positive',
-            ValidationCode::POSITIVE,
-        );
+        return $this->gt(0, $message ?? 'Value must be positive');
     }
 
     /**
-     * Validates that the value is negative (less than zero).
+     * Validates that the value is negative (less than zero). An alias of lt(0): it reports
+     * {@see ValidationCode::LESS_THAN} with `threshold: 0`.
      *
      * @param ?string $message Custom error message.
      * @return static
      */
     public function negative(?string $message = null): static
     {
-        return $this->satisfies(
-            static fn(int|float $value): bool => $value < 0,
-            $message ?? 'Value must be negative',
-            ValidationCode::NEGATIVE,
-        );
+        return $this->lt(0, $message ?? 'Value must be negative');
     }
 
     /**
-     * Validates that the value is non-negative (zero or greater).
+     * Validates that the value is non-negative (zero or greater). An alias of gte(0): it reports
+     * {@see ValidationCode::NUMBER_TOO_SMALL} with `min: 0`.
      *
      * @param ?string $message Custom error message.
      * @return static
@@ -209,7 +204,8 @@ trait NumericConstraintsTrait
     }
 
     /**
-     * Validates that the value is non-positive (zero or less).
+     * Validates that the value is non-positive (zero or less). An alias of lte(0): it reports
+     * {@see ValidationCode::NUMBER_TOO_LARGE} with `max: 0`.
      *
      * @param ?string $message Custom error message.
      * @return static

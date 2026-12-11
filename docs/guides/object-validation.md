@@ -579,8 +579,8 @@ try {
     $schema->validate($input);
 } catch (ValidationException $e) {
     $response = ['success' => false, 'errors' => $e->getErrors()];
-    // Each error serializes to {path, code, message, params}, e.g.
-    //     {"path": "name", "code": "REQUIRED", "message": "Value is required", "params": {}}
+    // Each error serializes to {path, segments, code, message, params}, e.g.
+    //     {"path": "name", "segments": ["name"], "code": "REQUIRED", "message": "Value is required", "params": {}}
 }
 
 // With tryValidate -- the third tuple element is the same ValidationError[]

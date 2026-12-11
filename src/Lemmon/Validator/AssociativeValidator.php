@@ -54,7 +54,7 @@ class AssociativeValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_array($value) || $value !== [] && array_is_list($value)) {
-            throw self::typeError('Input must be an associative array', 'associative_array');
+            throw self::typeError('Input must be an associative array', 'map');
         }
 
         $data = [];
