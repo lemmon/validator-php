@@ -289,7 +289,7 @@ abstract class FieldValidator
     private static function buildFieldValidatorRule(FieldValidator $validation): \Closure
     {
         return static function (mixed $value, string $key = '', mixed $input = null) use ($validation): bool {
-            [$valid] = $validation->tryValidate($value, $key, $input);
+            [$valid] = $validation->validateInContext($value, $key, $input);
             return $valid;
         };
     }
@@ -302,7 +302,7 @@ abstract class FieldValidator
         return static function (mixed $value, string $key = '', mixed $input = null) use ($validations): bool {
             foreach ($validations as $validation) {
                 if ($validation instanceof FieldValidator) {
-                    [$valid] = $validation->tryValidate($value, $key, $input);
+                    [$valid] = $validation->validateInContext($value, $key, $input);
                     if (!$valid) {
                         return false;
                     }
@@ -326,7 +326,7 @@ abstract class FieldValidator
         return static function (mixed $value, string $key = '', mixed $input = null) use ($validations): bool {
             foreach ($validations as $validation) {
                 if ($validation instanceof FieldValidator) {
-                    [$valid] = $validation->tryValidate($value, $key, $input);
+                    [$valid] = $validation->validateInContext($value, $key, $input);
                     if ($valid) {
                         return true;
                     }
@@ -350,7 +350,7 @@ abstract class FieldValidator
         return static function (mixed $value, string $key = '', mixed $input = null) use ($validations): bool {
             foreach ($validations as $validation) {
                 if ($validation instanceof FieldValidator) {
-                    [$valid] = $validation->tryValidate($value, $key, $input);
+                    [$valid] = $validation->validateInContext($value, $key, $input);
                     if ($valid) {
                         return false;
                     }
@@ -698,14 +698,12 @@ abstract class FieldValidator
      * Validates the given value against the defined rules.
      *
      * @param mixed $value The value to validate.
-     * @param string $key The key of the field being validated.
-     * @param mixed $input The entire input payload (array or object).
      * @return mixed The validated and potentially coerced value.
      * @throws ValidationException If validation fails.
      */
-    public function validate(mixed $value, string $key = '', mixed $input = null): mixed
+    final public function validate(mixed $value): mixed
     {
-        [$valid, $data, $errors] = $this->tryValidate($value, $key, $input);
+        [$valid, $data, $errors] = $this->tryValidate($value);
         if (!$valid) {
             throw new ValidationException(
                 $errors !== [] ? $errors : [new ValidationError('', ValidationCode::CUSTOM, 'Validation failed')],
@@ -717,15 +715,34 @@ abstract class FieldValidator
     /**
      * Tries to validate the given value and returns a result tuple.
      *
+     * Final, like validate(): schemas and items() do not call it, so an override would apply at
+     * the root but be skipped for the same validator nested as a field or item. Add checks with
+     * satisfies() instead.
+     *
      * @param mixed $value The value to validate.
-     * @param string $key The key of the field being validated.
-     * @param mixed|null $input The entire input payload (array or object).
      * @return array{bool, mixed, array<ValidationError>} A tuple containing:
      *                                                 - bool: true if validation is successful, false otherwise.
      *                                                 - mixed: The validated and potentially coerced value on success, or the (possibly coerced) input value on failure.
      *                                                 - array: A list of structured {@see ValidationError} objects on failure, or an empty list on success, so consumers can iterate it unconditionally.
      */
-    public function tryValidate(mixed $value, string $key = '', mixed $input = null): array
+    final public function tryValidate(mixed $value): array
+    {
+        return $this->validateInContext($value, '', null);
+    }
+
+    /**
+     * Runs the validator as a member of a container: the entry point schemas, items(), and
+     * validator operands use to hand rule callables their ($key, $input) context.
+     *
+     * @internal Not part of the public API; call validate() or tryValidate().
+     *
+     * @param mixed $value The value to validate.
+     * @param string $key The field name, or the list index as a string; '' at the root.
+     * @param mixed $input The immediate parent container, as prepared by the parent's own
+     *                     coercion and filterEmpty(), before any member is validated; null at the root.
+     * @return array{bool, mixed, array<ValidationError>} Same tuple as tryValidate().
+     */
+    final protected function validateInContext(mixed $value, string $key, mixed $input): array
     {
         // Coerce input
         if ($this->coerce) {

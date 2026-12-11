@@ -29,6 +29,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **BREAKING:** `validate()` and `tryValidate()` take only the value. The `$key` and `$input`
+  parameters, which set the context handed to rule callables, are removed; schemas and `items()`
+  supply that context internally, as before. PHP ignores extra positional arguments, so a call
+  that still passes them keeps working but its rules now receive `''` and `null`; a call that
+  names them (`key:`, `input:`) throws `Error` and must be updated. Validate the container with a
+  schema instead, so its fields get their key and parent
+- **BREAKING:** `validate()` and `tryValidate()` are `final`. Schemas and `items()` no longer call
+  them, so an override would apply at the root but be skipped for the same validator nested as a
+  field or item. A subclass that overrides either now fails to load; move the check into
+  `satisfies()`
 - **BREAKING:** `INVALID_TYPE` reports `expected` from a closed set: `isArray()` now reports `list`
   (was `array` for a non-array and `indexed_array` for a non-list array), `isAssociative()` reports
   `map` (was `associative_array`), and `isObject()` reports `object` (was `stdClass`). `string`,

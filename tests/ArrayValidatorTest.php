@@ -171,12 +171,12 @@ it('should coerce scalar values to array', function () {
 it('should work with required and default values', function () {
     $validator = Validator::isArray()->default(['default']);
 
-    $data = $validator->validate(null, 'test', []);
+    $data = $validator->validate(null);
     expect($data)->toBe(['default']);
 
     // Test with required
     $validator = Validator::isArray()->required();
-    $validator->validate(null, 'test', []);
+    $validator->validate(null);
 })->throws(ValidationException::class);
 
 // Note: in() is not available on ArrayValidator as array comparison doesn't make logical sense.
@@ -185,17 +185,17 @@ it('should work with required and default values', function () {
 it('should handle null correctly with coercion', function () {
     // Without required - null should stay null
     $validator = Validator::isArray()->coerce();
-    $data = $validator->validate(null, 'test', []);
+    $data = $validator->validate(null);
     expect($data)->toBe(null);
 
     // With default - null should use default
     $validator = Validator::isArray()->coerce()->default(['default']);
-    $data = $validator->validate(null, 'test', []);
+    $data = $validator->validate(null);
     expect($data)->toBe(['default']);
 
     // With required - null should throw error
     $validator = Validator::isArray()->coerce()->required();
-    $validator->validate(null, 'test', []);
+    $validator->validate(null);
 })->throws(ValidationException::class);
 
 it('should allow null for optional array validator', function () {

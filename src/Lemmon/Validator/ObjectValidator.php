@@ -65,13 +65,13 @@ class ObjectValidator extends FieldValidator
 
         foreach ($this->schema as $fieldKey => $validator) {
             // A numeric-string schema key ("2") normalizes to an int array key, but stdClass
-            // property names are always strings -- tryValidate() requires it.
+            // property names are always strings -- validateInContext() requires it.
             $fieldKeyName = (string) $fieldKey;
 
             $wasProvided = \array_key_exists($fieldKey, $vars);
             $fieldValue = $wasProvided ? $vars[$fieldKey] : null;
 
-            [$valid, $validatedFieldValue, $fieldErrors] = $validator->tryValidate(
+            [$valid, $validatedFieldValue, $fieldErrors] = $validator->validateInContext(
                 $fieldValue,
                 $fieldKeyName,
                 $value,

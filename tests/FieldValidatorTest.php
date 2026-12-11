@@ -586,7 +586,7 @@ it('should fail fast in single pipeline - first validation error stops execution
 });
 
 it('should pass context to custom validators', function () {
-    $validator = Validator::isString()->satisfies(
+    $field = Validator::isString()->satisfies(
         static fn($value, $key, $input) => (
             $key === 'test'
             && is_array($input)
@@ -596,10 +596,12 @@ it('should pass context to custom validators', function () {
         'Custom validation failed',
     );
 
-    [$valid, $data, $errors] = $validator->tryValidate('value', 'test', ['other' => 'data']);
+    [$valid] = Validator::isAssociative(['test' => $field, 'other' => Validator::isString()])
+        ->tryValidate(['test' => 'value', 'other' => 'data']);
     expect($valid)->toBe(true);
 
-    [$valid, $data, $errors] = $validator->tryValidate('value', 'wrong', ['other' => 'data']);
+    [$valid, , $errors] = Validator::isAssociative(['wrong' => $field, 'other' => Validator::isString()])
+        ->tryValidate(['wrong' => 'value', 'other' => 'data']);
     expect($valid)->toBe(false);
     expect($errors[0]->getMessage())->toBe('Custom validation failed');
     expect($errors[0]->getCode())->toBe('CUSTOM');
@@ -664,20 +666,22 @@ it('should add custom validation with satisfies() method and default message', f
 })->throws(ValidationException::class, 'Custom validation failed');
 
 it('should support context-aware validation with satisfies()', function () {
-    $validator = Validator::isString()->satisfies(
-        static fn($value, $key, $input) => (
-            array_key_exists('password', $input)
-            && $input['password'] !== null
-            && $value === $input['password']
+    $schema = Validator::isAssociative([
+        'password' => Validator::isString(),
+        'password_confirm' => Validator::isString()->satisfies(
+            static fn($value, $key, $input) => (
+                array_key_exists('password', $input)
+                && $input['password'] !== null
+                && $value === $input['password']
+            ),
+            'Password confirmation must match password',
         ),
-        'Password confirmation must match password',
-    );
+    ]);
 
     $input = ['password' => 'secret123', 'password_confirm' => 'secret123'];
-    expect($validator->validate('secret123', 'password_confirm', $input))->toBe('secret123');
+    expect($schema->validate($input))->toBe($input);
 
-    $input = ['password' => 'secret123', 'password_confirm' => 'different'];
-    $validator->validate('different', 'password_confirm', $input);
+    $schema->validate(['password' => 'secret123', 'password_confirm' => 'different']);
 })->throws(ValidationException::class, 'Password confirmation must match password');
 
 it('should support satisfies() with FieldValidator instances', function () {

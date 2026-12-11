@@ -245,7 +245,8 @@ class ArrayValidator extends FieldValidator
         return static function (array $value) use ($valueOrValidator): bool {
             if ($valueOrValidator instanceof FieldValidator) {
                 // Fail closed: a null item, or one the operand turns into null, is not a match,
-                // even though the operand itself skips null
+                // even though the operand itself skips null. Each item is checked on its own, so
+                // the operand's rules receive '' and null as their context
                 foreach ($value as $item) {
                     if ($item === null) {
                         continue;
@@ -327,7 +328,7 @@ class ArrayValidator extends FieldValidator
             $errors = [];
 
             foreach ($value as $index => $item) {
-                [$valid, $validatedItem, $itemErrors] = $this->itemValidator->tryValidate(
+                [$valid, $validatedItem, $itemErrors] = $this->itemValidator->validateInContext(
                     $item,
                     (string) $index,
                     $value,

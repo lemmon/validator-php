@@ -71,11 +71,12 @@ Codes, param names, and the JSON shape become integration contracts at 1.0. The 
 - **Exception message: not contract.** `ValidationException::getMessage()` is a JSON dump for logs and may change; integrations read `getErrors()`.
 - **Done when:** the code, `expected`, alias, and JSON-shape decisions are pinned by tests (done) and the 0.20 changelog carries the migration notes (done).
 
-### 1.4 Rule context: `$key` and `$input`
+### 1.4 Rule context: `$key` and `$input` — decided
 
-- **Today:** rule callables receive `($value, $key, $input)`. `$input` is the immediate parent container (not the root payload), taken after the parent's own coercion and `filterEmpty()` but before any member is validated — siblings are not coerced, transformed, validated, or defaulted, yet the container can differ from what the caller passed (a `stdClass` under `isObject()->coerce()`, a filtered and reindexed list under `filterEmpty()`). `$key` is the field name, the list index as a string, or `''` at the root. The same two parameters are public on `validate()` and `tryValidate()`.
-- **Why now:** cross-field rules are written against this, and `conditional()` (Phase 2) will be defined in terms of it.
-- **Recommendation:** freeze "immediate parent, raw" as the contract, since schema-level rules already provide the validated view. Decide whether `$key`/`$input` stay public parameters of `validate()`/`tryValidate()` or become an internal entry point.
+- **What rules receive: confirmed as "immediate parent, raw".** Rule callables receive `($value, $key, $input)`. `$input` is the immediate parent container (not the root payload), taken after the parent's own coercion and `filterEmpty()` but before any member is validated, so siblings are not coerced, transformed, validated, or defaulted. `$key` is the field name, the list index as a string, or `''` at the root. Schema-level rules already provide the validated view, so the raw view needs no second variant. Validator operands of `satisfies*()` and the static combinators pass the context through to their own rules; a `contains()` operand checks each item on its own and gets `''` and `null`. `tests/RuleContextTest.php` pins each of these.
+- **Public signature: removed.** `validate()` and `tryValidate()` take only the value. No consumer passed `$key` or `$input`, and the `$key` argument never affected error paths, which suggested otherwise. Schemas, `items()`, and operands now use an internal `final protected` entry point, and `validate()`/`tryValidate()` are `final`: a nested validator no longer goes through them, so an override would apply at the root and be skipped when nested. Adding the parameters back in 1.x would be additive; removing them after 1.0 would not. Lands in 0.20.
+- **Was:** the same two parameters were public on `validate()` and `tryValidate()`.
+- **Done when:** the contract is pinned by tests (done) and the 0.20 changelog carries the migration note (done).
 
 ### 1.5 Coercion matrix — decided
 

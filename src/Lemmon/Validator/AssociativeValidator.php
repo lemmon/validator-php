@@ -65,7 +65,7 @@ class AssociativeValidator extends FieldValidator
             // Get field value (null if not present)
             $fieldValue = array_key_exists($fieldKey, $value) ? $value[$fieldKey] : null;
 
-            [$valid, $validatedFieldValue, $fieldErrors] = $validator->tryValidate(
+            [$valid, $validatedFieldValue, $fieldErrors] = $validator->validateInContext(
                 $fieldValue,
                 (string) $fieldKey,
                 $value,
