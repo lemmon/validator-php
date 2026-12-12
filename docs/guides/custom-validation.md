@@ -655,6 +655,10 @@ Keep subclasses within these limits:
   release, including after 1.0. `validate()` and `tryValidate()` are `final`; put extra checks in
   `satisfies()`.
 - **Return `static`** from your helpers so chaining keeps your subclass type.
+- **Capture arguments, not `$this` state.** A closure passed to `satisfies()` keeps the instance it
+  was created on: `clone()`, schemas, and `items()` copy the validator but not the closure's
+  `$this`. Read what a rule needs from the method's arguments, as `mustBeSubdomainOf($root)` does,
+  rather than from a property that a later call sets.
 - **Call your helpers before the inherited ones when order matters.** A subclass method is an
   ordinary pipeline step and runs in the order written.
 - **Pass the code as the third argument.** `satisfies($rule, $message, $code, $params)`: the

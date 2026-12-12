@@ -302,7 +302,7 @@ $validator = Validator::isArray()
 The `contains()` method validates that an array contains a specific value or an item matching a validator:
 
 ```php
-// Contains specific value (strict comparison)
+// Contains specific value (strict comparison; an int within ±2^53 and a float of the same value match, as in in())
 $validator = Validator::isArray()->contains('banana');
 $result = $validator->validate(['apple', 'banana', 'cherry']); // Valid
 $validator->validate(['apple', 'cherry']); // Throws ValidationException
@@ -311,6 +311,9 @@ $validator->validate(['apple', 'cherry']); // Throws ValidationException
 $validator = Validator::isArray()->contains(0);
 $result = $validator->validate([0, 1, 2]); // Valid (finds integer 0)
 $validator->validate(['0', 1, 2]); // Throws ValidationException (string '0' !== integer 0)
+
+// Items widened to float still match an int literal
+Validator::isArray()->items(Validator::isFloat())->contains(1)->validate([1, 2]); // [1.0, 2.0]
 
 // Contains item matching validator
 $validator = Validator::isArray()->contains(Validator::isString()->email());

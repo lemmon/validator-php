@@ -188,11 +188,25 @@ it('serializes exact segments where the dotted path is ambiguous', function () {
     expect($json['segments'])->toBe(['a.b', 1]);
 });
 
-it('serializes an integer segment beyond 2^53 as a string so JavaScript cannot round it', function () {
-    $error = new ValidationError([9_007_199_254_740_993, 9_007_199_254_740_992, 0], ValidationCode::CUSTOM, 'x');
+it('serializes an integer segment outside the JavaScript safe range as a string', function () {
+    // Number.MAX_SAFE_INTEGER is 2^53 - 1: 2^53 itself is not safe, as 2^53 + 1 parses to it
+    $segments = [
+        9_007_199_254_740_992,
+        9_007_199_254_740_991,
+        -9_007_199_254_740_991,
+        -9_007_199_254_740_992,
+        PHP_INT_MIN,
+        0,
+    ];
+    $error = new ValidationError($segments, ValidationCode::CUSTOM, 'x');
 
-    expect(json_encode($error))->toContain('"segments":["9007199254740993",9007199254740992,0]');
-    expect($error->getSegments())->toBe([9_007_199_254_740_993, 9_007_199_254_740_992, 0]);
+    expect(json_encode($error))
+        ->toContain(
+            '"segments":["9007199254740992",9007199254740991,-9007199254740991,"-9007199254740992","'
+            . PHP_INT_MIN
+            . '",0]',
+        );
+    expect($error->getSegments())->toBe($segments);
 });
 
 it('reports the sign helpers with the code and params of the rule they alias', function (

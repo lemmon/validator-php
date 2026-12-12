@@ -111,9 +111,9 @@ foreach ($e->getErrors() as $error) {
 `ValidationError` implements `JsonSerializable`, so it serializes directly to
 `{ "path": ..., "segments": ..., "code": ..., "message": ..., "params": ... }` for API responses.
 `path` is the dotted display form; `segments` is the exact list (integer indices as numbers), so a
-client can locate a field whose key contains a dot. An integer beyond ±2^53, which can only be a
-numeric map key such as a 64-bit ID, is written as a string so JavaScript cannot round it to a
-neighbouring key.
+client can locate a field whose key contains a dot. An integer outside JavaScript's safe range,
+±(2^53 − 1), which can only be a numeric map key such as a 64-bit ID, is written as a string so
+JavaScript cannot round it to a neighbouring key.
 
 ### Custom codes and message placeholders
 

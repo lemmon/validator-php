@@ -1115,6 +1115,13 @@ dataset('pipe() steps that change the type', [
         PHP_INT_MAX,
         'from int to float',
     ],
+    'float to INF (overflow)' => [
+        fn() => Validator::isFloat()->pipe(fn(float $v) => $v * 1000),
+        1e306,
+        'into INF',
+    ],
+    'float to -INF (log)' => [fn() => Validator::isFloat()->pipe('log'), 0.0, 'into -INF'],
+    'float to NAN (sqrt)' => [fn() => Validator::isFloat()->pipe('sqrt'), -1.0, 'into NAN'],
     'list to map with string keys' => [
         fn() => Validator::isArray()->pipe(fn(array $l) => array_combine($l, $l)),
         ['USD', 'EUR'],
@@ -1134,6 +1141,21 @@ it('should throw a LogicException out of tryValidate() when a pipe() step change
 ) {
     expect(fn() => $validator->tryValidate($input))->toThrow(\LogicException::class, $message);
 })->with('pipe() steps that change the type');
+
+it('should leave a NAN/INF that a pipe() step did not produce to the step', function () {
+    // isFloat() rejects non-finite input, but a type-agnostic validator accepts it; passing it on
+    // unchanged is not the step's doing, so the step is not blamed for it.
+    $validator = (new MixedValidator())->pipe(fn(mixed $v) => $v);
+
+    expect($validator->validate(INF))->toBe(INF);
+    // transform() remains the way to produce a non-finite float on purpose.
+    expect(
+        Validator::isFloat()
+            ->transform(fn(float $v) => $v * INF)
+            ->validate(2.0),
+    )
+        ->toBe(INF);
+});
 
 it('should accept pipe() steps that keep the type, return null, or widen int to float', function () {
     expect(Validator::isString()->pipe('trim', 'strtolower')->validate('  Hi '))->toBe('hi');

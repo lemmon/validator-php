@@ -494,9 +494,10 @@ Conversions that are deliberately **not** performed:
 `isFloat()` rejects `NAN`, `INF`, and `-INF` with `INVALID_TYPE`, with or without `coerce()`.
 Infinity is reachable from external input: a numeric string that overflows, such as `'1e309'`,
 casts to `INF`, and `json_decode('1e309')` yields `INF` before validation even starts. Both are
-rejected. The check applies to the input only: a `pipe()` or `transform()` step can still produce
-`INF` (`PHP_FLOAT_MAX * 2`); when its output must be finite, add
-`->satisfies(fn($v) => is_finite($v))` after it. A `default()` is applied after all rules and
+rejected. A `pipe()` step that turns a finite float into `NAN` or `INF` (`PHP_FLOAT_MAX * 2`,
+`sqrt(-1.0)`) throws `LogicException`, like an int step that overflows: it is a schema bug, so
+bound the value before the step. A `transform()` step can still produce `INF`; when its output must
+be finite, add `->satisfies(fn($v) => is_finite($v))` after it. A `default()` is applied after all rules and
 returned as given, so a default must itself be finite.
 
 Validation is runtime typed. `validate()` returns `mixed` because `transform()` can intentionally

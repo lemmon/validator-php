@@ -283,6 +283,26 @@ it('should validate array contains specific value', function () {
     $validator->validate(['apple', 'cherry']);
 })->throws(ValidationException::class, 'Value must contain the required item');
 
+it('should match an int contains() value against an item widened to float, as in() does', function () {
+    $validator = Validator::isArray()->items(Validator::isFloat())->contains(1);
+
+    expect($validator->validate([1, 2]))->toBe([1.0, 2.0]);
+    expect(Validator::isArray()->contains(1.0)->validate([1]))->toBe([1]);
+    // Beyond +/-2^53 an int and a float are never equal, even when the float is exact.
+    expect(
+        Validator::isArray()
+            ->contains(2 ** 54)
+            ->tryValidate([(float) 2 ** 54])[0],
+    )->toBeFalse();
+    expect(
+        Validator::isArray()
+            ->contains((float) 2 ** 54)
+            ->tryValidate([2 ** 54])[0],
+    )->toBeFalse();
+    // Only int and float are bridged: other types still compare strictly.
+    expect(Validator::isArray()->contains(1)->tryValidate(['1', true])[0])->toBeFalse();
+});
+
 it('should validate array contains value with strict comparison', function () {
     $validator = Validator::isArray()->contains(0);
 

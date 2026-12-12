@@ -147,9 +147,12 @@ final readonly class ValidationError implements \JsonSerializable
         return [
             'path' => $this->path,
             'segments' => array_map(
-                static fn(int|string $segment): int|string => is_int($segment) && abs($segment) > (2 ** 53)
-                    ? (string) $segment
-                    : $segment,
+                // Outside JavaScript's safe-integer range (Number.isSafeInteger()), a parsed
+                // number may not be the one sent, so write it as a string
+                static fn(int|string $segment): int|string => is_int($segment)
+                    && ($segment > (2 ** 53 - 1) || $segment < -(2 ** 53 - 1))
+                        ? (string) $segment
+                        : $segment,
                 $this->segments,
             ),
             'code' => $this->code,

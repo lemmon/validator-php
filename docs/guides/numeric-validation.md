@@ -244,15 +244,18 @@ Validator::isFloat()->coerce()->min(0)->validate('1e309'); // Throws: the string
 Validator::isFloat()->min(0)->validate(json_decode('1e309')); // Throws: json_decode overflows to INF
 ```
 
-The check applies to the input only. A `pipe()` or `transform()` step runs after it and can still
-produce `INF`, so add a finiteness check after any such step whose output must stay finite:
+Steps that run after the check are covered too. A `pipe()` step that turns a finite float into
+`NAN` or `INF` throws `LogicException`, the same as an int step that overflows: the schema let a
+value through that the step cannot handle, so bound it first. A `transform()` step is not checked,
+so add a finiteness check after one whose output must stay finite:
 
 ```php
-$doubled = Validator::isFloat()
-    ->pipe(fn(float $v) => $v * 2)
-    ->satisfies(fn(float $v) => is_finite($v), 'Value must be a finite number');
+Validator::isFloat()->pipe(fn(float $v) => $v * 2)->validate(PHP_FLOAT_MAX); // Throws LogicException
+Validator::isFloat()->between(-1e300, 1e300)->pipe(fn(float $v) => $v * 2)->validate(PHP_FLOAT_MAX); // ValidationException
 
-$doubled->validate(PHP_FLOAT_MAX); // Throws: the pipe overflows to INF
+$scaled = Validator::isFloat()
+    ->transform(fn(float $v) => $v * 2)
+    ->satisfies(fn(float $v) => is_finite($v), 'Value must be a finite number');
 ```
 
 A `default()` is not covered by either check: rules skip `null`, and the default is applied

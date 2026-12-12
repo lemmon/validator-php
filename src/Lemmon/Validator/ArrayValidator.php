@@ -242,8 +242,8 @@ class ArrayValidator extends FieldValidator
 
     private static function buildContainsRule(mixed $valueOrValidator): \Closure
     {
-        return static function (array $value) use ($valueOrValidator): bool {
-            if ($valueOrValidator instanceof FieldValidator) {
+        if ($valueOrValidator instanceof FieldValidator) {
+            return static function (array $value) use ($valueOrValidator): bool {
                 // Fail closed: a null item, or one the operand turns into null, is not a match,
                 // even though the operand itself skips null. Each item is checked on its own, so
                 // the operand's rules receive '' and null as their context
@@ -258,10 +258,29 @@ class ArrayValidator extends FieldValidator
                 }
 
                 return false;
-            }
+            };
+        }
 
-            return in_array($valueOrValidator, $value, true);
+        // An int and a float of the same value also match, as in const() and in(): items(isFloat())
+        // widens [1] to [1.0] before contains(1) runs. The other representation is looked up as a
+        // second strict needle, kept only where valuesAreEqual() agrees (the +/-2^53 boundary)
+        $alternate = match (true) {
+            is_int($valueOrValidator) => (float) $valueOrValidator,
+            is_float($valueOrValidator)
+                && $valueOrValidator === floor($valueOrValidator)
+                && abs($valueOrValidator) <= (2 ** 53)
+                => (int) $valueOrValidator,
+            default => null,
         };
+        if ($alternate !== null && !self::valuesAreEqual($valueOrValidator, $alternate)) {
+            $alternate = null;
+        }
+
+        return static fn(array $value): bool => (
+            in_array($valueOrValidator, $value, true)
+            || $alternate !== null
+            && in_array($alternate, $value, true)
+        );
     }
 
     /**

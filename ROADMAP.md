@@ -27,7 +27,7 @@ There is no target date. Building features has repeatedly uncovered underlying p
 
 ## Exit criteria for v1.0
 
-- [ ] Every decision in Phase 1 is closed: either implemented, or explicitly confirmed as the 1.0 behavior and covered by a test that pins it.
+- [x] Every decision in Phase 1 is closed: either implemented, or explicitly confirmed as the 1.0 behavior and covered by a test that pins it.
 - [ ] The Phase 2 composition features are built, or consciously deferred with a note on why they cannot force a breaking change later.
 - [ ] Every class, trait, and protected member in `Lemmon\Validator` is either part of the documented public API or marked `@internal` (Phase 3).
 - [ ] A written stability policy states what a 1.x release may and may not change (Phase 3).

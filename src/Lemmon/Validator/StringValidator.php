@@ -228,8 +228,11 @@ class StringValidator extends FieldValidator
 
         // Parse in UTC so the answer does not depend on the server's zone: in a zone with DST, a
         // wall-clock time inside the spring-forward gap shifts and fails the round trip. A zone in
-        // the format or the input still overrides it.
-        $date = \DateTime::createFromFormat($format, $value, new \DateTimeZone('UTC'));
+        // the format or the input still overrides it. The leading '!' resets every field the
+        // format omits to the Unix epoch instead of filling it from the clock: otherwise 'Y-m'
+        // rejects '2026-02' on the 29th-31st (day 31 rolls it into March) and 'm-d' accepts
+        // '02-29' only in leap years. The round trip uses the format as given.
+        $date = \DateTime::createFromFormat('!' . $format, $value, new \DateTimeZone('UTC'));
         return $date !== false && $date->format($format) === $value;
     }
 

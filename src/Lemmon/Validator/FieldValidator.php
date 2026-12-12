@@ -32,7 +32,9 @@ abstract class FieldValidator
     protected ?string $outputKey = null;
 
     /**
-     * Creates a deep copy of the validator, including pipeline closures bound to the clone.
+     * Creates a deep copy of the validator: nested schemas, item validators, and validator operands
+     * are cloned too. Closures are shared, not rebound, so a closure that captures $this still
+     * refers to the original instance.
      *
      * @return static
      */
@@ -496,8 +498,10 @@ abstract class FieldValidator
     }
 
     /**
-     * True if $value is within the range where every integer has an exact IEEE-754 double
-     * representation (the same +/-2^53 boundary as JavaScript's Number.isSafeInteger()). Beyond
+     * True if $value is within +/-2^53, the range where every integer has an exact IEEE-754 double
+     * representation and no other integer rounds to the same double (JavaScript's
+     * Number.isSafeInteger() stops one short, at 2^53 - 1, because 2^53 + 1 rounds onto 2^53; here
+     * the int is known exactly, so 2^53 itself widens safely). Beyond
      * it, int -> float widening can silently collide two distinct integers onto the same float
      * (e.g. PHP_INT_MAX and PHP_INT_MAX - 1 both round to 9.223372036854776E+18), so this is used
      * to refuse widening those instead of corrupting them.
@@ -660,7 +664,7 @@ abstract class FieldValidator
     /**
      * Enforces the {@see pipe()} contract on one step's result; returns it, reindexed if needed.
      *
-     * @throws \LogicException When the step changed the type
+     * @throws \LogicException When the step changed the type, or turned a finite float into NAN/INF
      */
     private static function checkPipeResult(mixed $before, mixed $after, bool $reindexLists): mixed
     {
@@ -683,6 +687,17 @@ abstract class FieldValidator
                 'pipe() changed the type from %s to %s; use transform() to change the type',
                 get_debug_type($before),
                 get_debug_type($after),
+            ));
+        }
+
+        // The float counterpart of int overflow: a float chain stays finite, as isFloat() only
+        // accepts finite input. A NAN/INF that came in through a combinator is left alone, since
+        // the step did not produce it.
+        if (is_float($before) && is_float($after) && is_finite($before) && !is_finite($after)) {
+            throw new \LogicException(sprintf(
+                'pipe() turned the float %s into %s; bound the value before the step, or use transform()',
+                var_export($before, true),
+                var_export($after, true),
             ));
         }
 

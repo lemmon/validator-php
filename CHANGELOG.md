@@ -4,29 +4,6 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-### Documentation
-
-- Corrected documentation that described behavior the library does not have. These corrections
-  changed no code; the docs now state what the code did at the time:
-  - `nullifyEmpty()` is a pipeline step that runs after the type check, so it cannot rescue `''` on
-    numeric or boolean validators; `coerce()` alone is what makes those form-safe
-  - rules are skipped for `null`, so "required when" rules belong on the enclosing schema; the
-    examples that put them on the field (where they never ran) are rewritten
-  - `$input` in rule callables is the immediate parent container (after its own coercion and
-    `filterEmpty()`) with raw sibling values, not the validated root payload
-  - a schema-less `isAssociative()` / `isObject()` returns an empty container unless
-    `passthrough()` is used
-  - validators used as operands (`satisfies()`, combinators, `contains()`) are pass/fail checks
-    and never change the output; `required()` on an operand does not make the outer value required
-  - `default()` values are returned as given and are not run through a nested schema
-  - built-in function names cannot be used directly as `satisfies()` rules (`ArgumentCountError`)
-- Added a coercion reference (accepted input and conversions per validator), the complete
-  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme and on
-  item error paths after `filterEmpty()`
-- Replaced the subclassing guide with a factory-function pattern plus a narrowly scoped subclass
-  example that uses the public API only; removed the non-functional async example
-- Rewrote `ROADMAP.md` as a phased path to v1.0 with explicit exit criteria
-
 ### Changed
 
 - **BREAKING:** fluent methods declared on `FieldValidator` (`required()`, `default()`,
@@ -46,6 +23,10 @@ All notable changes to this project will be documented in this file.
   them, so an override would apply at the root but be skipped for the same validator nested as a
   field or item. A subclass that overrides either now fails to load; move the check into
   `satisfies()`
+- **BREAKING:** removed the internal `PipelineContext` class and the protected
+  `getValidatorType()` hook. A subclass that implements `getValidatorType()` keeps working, since
+  the method is simply no longer called, unless it marks the method `#[\Override]`: that now fails
+  when the class loads. Remove the obsolete method
 - **BREAKING:** `INVALID_TYPE` reports `expected` from a closed set: `isArray()` now reports `list`
   (was `array` for a non-array and `indexed_array` for a non-list array), `isAssociative()` reports
   `map` (was `associative_array`), and `isObject()` reports `object` (was `stdClass`). `string`,
@@ -55,8 +36,8 @@ All notable changes to this project will be documented in this file.
   `nonPositive()` already reported `gte(0)` / `lte(0)`. `ValidationCode::POSITIVE` and
   `ValidationCode::NEGATIVE` are removed; match on `GREATER_THAN` / `LESS_THAN` instead
 - **BREAKING:** `ValidationError::jsonSerialize()` now includes `segments`, the exact path list
-  (integer indices as numbers, and an integer beyond ±2^53 as a string so JavaScript cannot round
-  it): `{path, segments, code, message, params}`. A client that compares
+  (integer indices as numbers, and an integer outside JavaScript's safe range, ±(2^53 − 1), as a string so JavaScript
+  cannot round it): `{path, segments, code, message, params}`. A client that compares
   the whole error object, or rejects unknown fields, needs updating
 - **BREAKING:** `StringValidator::coerce()` now converts integers only. Booleans and floats are left
   unchanged and fail with `INVALID_TYPE`: `false` used to become `''` and pass `required()`, and a
@@ -66,8 +47,8 @@ All notable changes to this project will be documented in this file.
   (`expected: float`), with or without `coerce()`. This covers external input that overflows, such
   as the string `'1e309'` under `coerce()` (which now stays unconverted, so a failed
   `tryValidate()` returns the submitted string) and `json_decode('1e309')`. The check covers the
-  input only: a `satisfies(fn($v) => is_finite($v))` that guarded the raw input can be removed, but
-  keep one after a `pipe()` or `transform()` step that can overflow
+  input; a `pipe()` step that produces a non-finite float throws (see `pipe()` below), so a
+  `satisfies(fn($v) => is_finite($v))` is needed only after a `transform()` step that can overflow
 - **BREAKING:** `FloatValidator::coerce()` now rejects numeric strings with leading or trailing
   whitespace (`' 1.5 '`), matching `IntValidator::coerce()`. Trim the raw input first if it may
   carry whitespace
@@ -101,14 +82,17 @@ All notable changes to this project will be documented in this file.
   it first (`base64()`). `clampToRange()` on a float now returns a float bound (`100.0`, not
   `100`), and its value is typed like the other numeric rules. `clampToRange()` with a float bound
   now throws `LogicException` whenever it receives an int, in range or not, since a clamped int
-  would come back as that float; use integer bounds on `isInt()`
+  would come back as that float; use integer bounds on `isInt()`. Likewise a float step that turns
+  a finite float into `NAN` or `INF` (`pipe('sqrt')` on `-1.0`, `pipe('log')` on `0.0`, or
+  overflow) throws `LogicException`, so a float chain stays finite the way an int chain stays int;
+  bound the value before the step, or produce a non-finite value in `transform()`
 - **BREAKING:** `pipe()` no longer drops string keys. A step that receives a list is reindexed
   only when it returns an array whose keys are all integers. A non-empty list that comes back with
   a string key throws `LogicException`: the same step on numeric data would lose its keys, so
   build maps in `transform()`. `isAssociative()` and `isObject()` never reindex, so a map emptied by a
-  `transform()` keeps the keys a later `pipe()` adds. Reindexing now follows each step's input
-  rather than the validator's type, so it also applies to a list passing through a combinator's
-  `pipe()` (`Validator::anyOf([...])->pipe('array_filter')`)
+  `transform()` keeps the keys a later `pipe()` adds. Every other validator decides by what each
+  step receives, not by its own type, so a list passing through a combinator's `pipe()`
+  (`Validator::anyOf([...])->pipe('array_filter')`) is reindexed too
 - **BREAKING:** a rule given a value of the wrong type (a built-in rule or a typed `satisfies()`
   callable after a `transform()` that changed the type) now throws `TypeError` instead of failing
   with `INVALID_TYPE` and the `actual` param. `INVALID_TYPE` now only reports the validator's own
@@ -118,10 +102,9 @@ All notable changes to this project will be documented in this file.
 - **BREAKING:** `contains(validator)` no longer counts a `null` item, or an item the operand turns
   into `null` (`''` under `isInt()->coerce()`), as a match. The operand skipped `null`, so
   `contains(Validator::isString()->email())` accepted `[null]` unless the operand was `required()`
-- Removed the internal `PipelineContext` class and the protected `getValidatorType()` hook. A
-  subclass that implements `getValidatorType()` keeps working, since the method is simply no
-  longer called, unless it marks the method `#[\Override]`: that now fails when the class loads.
-  Remove the obsolete method
+- `contains($value)` now matches an int and a float of the same value, as `in()` and `const()`
+  do: `isArray()->items(Validator::isFloat())->contains(1)` widened `[1]` to `[1.0]` and then
+  rejected it. Other types are still compared strictly
 - Updated the Composer and npm development dependencies (Mago 1.64, PHPStan 2.4, Pest 4.7,
   Prettier 3.10, lint-staged 17.6) and raised their constraint floors to the tested minors;
   updated the CI workflow to `actions/checkout` v7, `actions/setup-node` v7, and `actions/cache` v6
@@ -136,12 +119,39 @@ All notable changes to this project will be documented in this file.
 - `date()` and `datetime()` now parse in UTC, so whether a value is accepted no longer depends on
   the server's default time zone; a wall-clock time inside a DST gap (`2024-03-31T02:30:00` under
   `Europe/Bratislava`) was rejected. A zone in the format or the input still applies
+- `date()` and `datetime()` no longer fill fields their format omits from the current date and
+  time: `date('Y-m')` rejected `2026-02` on the 29th–31st of any month, as the day rolled February
+  into March. Omitted fields are now reset to the Unix epoch, so the answer is the same every day;
+  `date('m-d')` now always rejects `02-29`, since 1970 is not a leap year
 - `date()` and `datetime()` now fail with `DATE` / `DATETIME` on a string containing a NUL byte
   instead of letting a `ValueError` from `DateTime::createFromFormat()` escape `validate()` and
   `tryValidate()`
 - `Validator::isObject()` no longer crashes with an uncaught `Error` when a schema field names a
   private, protected, or uninitialized typed property of a `stdClass` subclass; like `strict()`,
   `passthrough()`, and `isAssociative()`, it reads initialized public properties only
+
+### Documentation
+
+- Corrected documentation that described behavior the library does not have. These corrections
+  changed no code; the docs now state what the code did at the time:
+  - `nullifyEmpty()` is a pipeline step that runs after the type check, so it cannot rescue `''` on
+    numeric or boolean validators; `coerce()` alone is what makes those form-safe
+  - rules are skipped for `null`, so "required when" rules belong on the enclosing schema; the
+    examples that put them on the field (where they never ran) are rewritten
+  - `$input` in rule callables is the immediate parent container (after its own coercion and
+    `filterEmpty()`) with raw sibling values, not the validated root payload
+  - a schema-less `isAssociative()` / `isObject()` returns an empty container unless
+    `passthrough()` is used
+  - validators used as operands (`satisfies()`, combinators, `contains()`) are pass/fail checks
+    and never change the output; `required()` on an operand does not make the outer value required
+  - `default()` values are returned as given and are not run through a nested schema
+  - built-in function names cannot be used directly as `satisfies()` rules (`ArgumentCountError`)
+- Added a coercion reference (accepted input and conversions per validator), the complete
+  `INVALID_TYPE` `expected` vocabulary, and notes on `url()` accepting any scheme and on
+  item error paths after `filterEmpty()`
+- Replaced the subclassing guide with a factory-function pattern plus a narrowly scoped subclass
+  example that uses the public API only; removed the non-functional async example
+- Rewrote `ROADMAP.md` as a phased path to v1.0 with explicit exit criteria
 
 ## [0.19.0] - 2026-11-15
 

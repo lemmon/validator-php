@@ -177,6 +177,23 @@ it('should accept a datetime regardless of the server time zone, even inside a D
     }
 });
 
+it('should not fill fields a partial date() format omits from the current date', function () {
+    // Filled from the clock, day 29-31 would roll February (or a 30-day month) into the next
+    // month and fail the round trip, so these would pass or fail depending on today's date.
+    $month = Validator::isString()->date('Y-m');
+    foreach (range(1, 12) as $m) {
+        $value = sprintf('2026-%02d', $m);
+        expect($month->validate($value))->toBe($value);
+    }
+    expect(Validator::isString()->date('d')->validate('31'))->toBe('31');
+    expect(Validator::isString()->datetime('H:i')->validate('23:59'))->toBe('23:59');
+    // Independent of today's date: a day of year needs a year, which only the reset supplies.
+    expect(Validator::isString()->date('z')->validate('0'))->toBe('0');
+
+    // Calendar rollovers in the input itself still fail.
+    expect(Validator::isString()->date()->tryValidate('2026-02-30')[0])->toBeFalse();
+});
+
 it('should fail date() and datetime() on a NUL byte instead of crashing', function () {
     [$valid, , $errors] = Validator::isString()->date()->tryValidate("2024-01-15\0");
     expect($valid)->toBeFalse();
