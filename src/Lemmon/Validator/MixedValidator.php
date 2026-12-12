@@ -17,6 +17,8 @@ class MixedValidator extends FieldValidator
 {
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function coerceValue(mixed $value): mixed
     {
@@ -25,6 +27,8 @@ class MixedValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function validateType(mixed $value, string $key): mixed
     {

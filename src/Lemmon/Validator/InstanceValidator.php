@@ -36,6 +36,8 @@ class InstanceValidator extends FieldValidator
      * form-safe rule: an empty string means "no value provided".
      *
      * @inheritDoc
+     *
+     * @internal
      */
     protected function coerceValue(mixed $value): mixed
     {
@@ -44,6 +46,8 @@ class InstanceValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function validateType(mixed $value, string $key): mixed
     {

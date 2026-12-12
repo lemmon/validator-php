@@ -28,6 +28,8 @@ class AssociativeValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function coerceValue(mixed $value): mixed
     {
@@ -50,6 +52,8 @@ class AssociativeValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function validateType(mixed $value, string $key): mixed
     {

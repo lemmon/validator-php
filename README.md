@@ -87,8 +87,9 @@ try {
 
 Lemmon Validator focuses on core validation and predictable schema behavior rather than reimplementing
 every specialized rule. Its transformation and custom-validation methods accept ordinary PHP callables,
-so application-specific behavior can be composed without framework integrations or custom validator
-subclasses.
+so application-specific behavior can be composed without framework integrations. When you want your
+own chainable methods, subclass a concrete validator and build them from its public API; see
+[Custom Validation](docs/guides/custom-validation.md#when-you-need-your-own-fluent-methods-a-subclass).
 
 ## Documentation
 

@@ -7,6 +7,7 @@ use Lemmon\Tests\Fixtures\PriorityEnum;
 use Lemmon\Tests\Fixtures\StatusEnum;
 use Lemmon\Validator\AssociativeValidator;
 use Lemmon\Validator\FieldValidator;
+use Lemmon\Validator\MixedValidator;
 use Lemmon\Validator\StringValidator;
 use Lemmon\Validator\ValidationCode;
 use Lemmon\Validator\ValidationException;
@@ -858,19 +859,7 @@ it('should validate UnitEnum by case name string', function () {
 });
 
 it('should validate UnitEnum by case instance', function () {
-    $mixed = new class() extends FieldValidator {
-        protected function coerceValue(mixed $value): mixed
-        {
-            return $value;
-        }
-
-        protected function validateType(mixed $value, string $key): mixed
-        {
-            return $value;
-        }
-    };
-
-    $validator = $mixed->enum(ColorEnum::class);
+    $validator = (new MixedValidator())->enum(ColorEnum::class);
 
     expect($validator->validate(ColorEnum::Blue))->toBe(ColorEnum::Blue);
 });
@@ -1282,4 +1271,29 @@ it('should not let a by-reference callable change what the next satisfiesAll/Any
             ->validate(3),
     )
         ->toBe(3);
+});
+
+it('declares every fluent method with a static return type', function () {
+    $classes = [
+        StringValidator::class,
+        Lemmon\Validator\IntValidator::class,
+        Lemmon\Validator\FloatValidator::class,
+        Lemmon\Validator\BoolValidator::class,
+        Lemmon\Validator\ArrayValidator::class,
+        AssociativeValidator::class,
+        Lemmon\Validator\ObjectValidator::class,
+        Lemmon\Validator\InstanceValidator::class,
+    ];
+
+    $selfReturning = [];
+    foreach ($classes as $class) {
+        foreach ((new \ReflectionClass($class))->getMethods(\ReflectionMethod::IS_PUBLIC) as $method) {
+            $type = $method->getReturnType();
+            if ($type instanceof \ReflectionNamedType && $type->getName() === 'self') {
+                $selfReturning[] = $method->class . '::' . $method->getName();
+            }
+        }
+    }
+
+    expect(array_unique($selfReturning))->toBe([]);
 });

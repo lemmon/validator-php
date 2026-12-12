@@ -50,12 +50,14 @@ To keep this from turning into an open-ended audit: an item is done once it has 
 - **Input-dependent results: validate first.** A step whose result type depends on the input (`createFromFormat()` or strict `base64_decode()` returning `false`) throws on bad input, and so does int arithmetic that overflows to a float; the input is validated or bounded first. This is the existing "validate first, then transform" contract, not a new rule: the docs show the rule to put in front, and a test pins both outcomes.
 - **Done when:** the contract is pinned by tests (done) and the docs drop the "open decision" warning (done). Lands in 0.20.
 
-### 1.2 Extension contract (subclassing)
+### 1.2 Extension contract (subclassing) — decided
 
-- **Today:** every concrete validator is a non-final class with `protected` hooks (`validateType()`, `coerceValue()`, `addValidationStep()`, `buildValidationOperation()`, `$pipeline`, …). The custom-validation guide shows subclassing a concrete validator to add fluent helpers; the README says subclasses are unnecessary. `FieldValidator` methods declare `self` as their return type while subclass methods declare `static`.
-- **Why now:** anything `protected` on a non-final class is public contract for subclassers. Shipping 1.0 as-is freezes the internal throw-based protocol, which rules out later internal changes such as signalling failures without exceptions.
-- **Recommendation:** support exactly one pattern — subclass a concrete validator and build helpers from public methods — and nothing else. Mark all protected members `@internal`. Decide whether custom _types_ (a new `FieldValidator` subclass with its own `validateType()`) are supported; the default answer is no, use `isInstance()` or `satisfies()`. Normalize every fluent return type to `static`.
-- **Done when:** the guide, README, and class docblocks state the same rule, and return types are uniform.
+- **One supported pattern: confirmed.** Subclass a concrete validator and build fluent helpers from its public methods (`satisfies()`, `pipe()`, `transform()`, the built-in rules), returning `static`. Factory functions remain the first recommendation. The `FieldValidator` class docblock, the custom-validation guide, the README, and `llms.txt` state the same rule.
+- **Protected members: `@internal`.** Every protected property and method, including the concrete validators' `validateType()`/`coerceValue()` overrides, is marked `@internal` and may change in any release, so the internal throw-based protocol stays free to change after 1.0. `validate()`/`tryValidate()` became `final` with 1.4.
+- **Custom types: not supported.** Extending `FieldValidator` directly with its own `validateType()` is not a supported pattern; use `isInstance()` for a class type or `satisfies()` on an existing validator.
+- **Return types: `static` everywhere.** The fluent methods of `FieldValidator`, `in()`, `items()`, and `filterEmpty()` declared `self`; they now declare `static`, like the rest. Lands in 0.20.
+- **Was:** the guide showed subclassing a concrete validator while the README said subclasses were unnecessary, protected hooks were undocumented contract, and fluent return types mixed `self` and `static`.
+- **Done when:** the guide, README, and class docblocks state the same rule (done), and return types are uniform (done).
 
 ### 1.3 Error contract — decided
 
@@ -131,7 +133,7 @@ Minimum before 1.0: `partial()` and `conditional()` at least as working prototyp
 
 ### 3.1 Namespace audit
 
-- Mark implementation-only types `@internal` or remove them. `MixedValidator` and `PipelineStep` already are; the traits (`NumericConstraintsTrait`, `AllowedValuesTrait`, `SchemaValidatorOptionsTrait`) and all protected members are not.
+- Mark implementation-only types `@internal` or remove them. `MixedValidator`, `PipelineStep`, and every protected member (1.2) already are; the traits (`NumericConstraintsTrait`, `AllowedValuesTrait`, `SchemaValidatorOptionsTrait`) are not.
 - Decide `final` for classes that are not meant to be extended (`Validator`, `ValidationException`), consistent with 1.2.
 - Keep the typing promise precise: Lemmon provides runtime validation and transformation. Because arbitrary `transform()` calls can change output type and validators are mutable, `validate()` and the data element of `tryValidate()` remain `mixed`; static schema-output inference is not part of the v1.0 contract.
 

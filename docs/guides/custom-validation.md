@@ -651,17 +651,20 @@ Keep subclasses within these limits:
 
 - **Use public methods only.** Build helpers from `satisfies()`, `pipe()`, `transform()`, and the
   built-in rules. The `protected` members of the validator classes (`validateType()`,
-  `coerceValue()`, `$pipeline`, and the rest) are implementation details and may change in any
-  release, including after 1.0.
+  `coerceValue()`, `$pipeline`, and the rest) are marked `@internal` and may change in any
+  release, including after 1.0. `validate()` and `tryValidate()` are `final`; put extra checks in
+  `satisfies()`.
 - **Return `static`** from your helpers so chaining keeps your subclass type.
 - **Call your helpers before the inherited ones when order matters.** A subclass method is an
   ordinary pipeline step and runs in the order written.
 - **Pass the code as the third argument.** `satisfies($rule, $message, $code, $params)`: the
   second argument is always the human-readable message.
 
-> [!NOTE]
-> Which parts of subclassing become a supported 1.0 contract is still being settled (see the
-> [roadmap](../../ROADMAP.md)). The factory-function pattern above is unaffected either way.
+- **Don't define new types.** Extending `FieldValidator` directly with your own `validateType()`
+  is not supported. For a class type use `Validator::isInstance()`; for a narrower shape of an
+  existing type, add `satisfies()` to that validator.
+
+This is the only supported form of subclassing.
 
 ## Testing Custom Validators
 

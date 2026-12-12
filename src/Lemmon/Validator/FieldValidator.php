@@ -4,14 +4,31 @@ declare(strict_types=1);
 
 namespace Lemmon\Validator;
 
+/**
+ * Base class of every validator.
+ *
+ * Extension contract: the one supported pattern is to subclass a concrete validator
+ * (StringValidator, IntValidator, ArrayValidator, ...) and build fluent helpers from its public
+ * methods (satisfies(), pipe(), transform(), and the built-in rules), returning static. Protected
+ * members are @internal and may change in any release. Extending FieldValidator directly to define
+ * a new type (your own validateType()/coerceValue()) is not supported: use isInstance() for a class
+ * type, or satisfies() on an existing validator.
+ */
 abstract class FieldValidator
 {
+    /** @internal */
     protected mixed $default = null;
+    /** @internal */
     protected ?\Closure $defaultFactory = null;
+    /** @internal */
     protected bool $hasDefault = false;
+    /** @internal */
     protected bool $coerce = false;
+    /** @internal */
     protected bool $required = false;
+    /** @internal */
     protected ?string $requiredMessage = null;
+    /** @internal */
     protected ?string $outputKey = null;
 
     /**
@@ -26,6 +43,8 @@ abstract class FieldValidator
 
     /**
      * @var array<PipelineStep>
+     *
+     * @internal
      */
     protected array $pipeline = [];
 
@@ -35,7 +54,7 @@ abstract class FieldValidator
      * @param string|null $message Custom error message for required validation
      * @return $this
      */
-    public function required(?string $message = null): self
+    public function required(?string $message = null): static
     {
         $this->required = true;
         $this->requiredMessage = $message ?? 'Value is required';
@@ -48,7 +67,7 @@ abstract class FieldValidator
      * @param mixed $value The default value.
      * @return $this
      */
-    public function default(mixed $value): self
+    public function default(mixed $value): static
     {
         $this->default = $value;
         $this->defaultFactory = null;
@@ -67,7 +86,7 @@ abstract class FieldValidator
      * @param callable(): mixed $factory
      * @return $this
      */
-    public function defaultUsing(callable $factory): self
+    public function defaultUsing(callable $factory): static
     {
         $this->default = null;
         $this->defaultFactory = \Closure::fromCallable($factory);
@@ -80,7 +99,7 @@ abstract class FieldValidator
      *
      * @return $this
      */
-    public function coerce(): self
+    public function coerce(): static
     {
         $this->coerce = true;
         return $this;
@@ -113,7 +132,7 @@ abstract class FieldValidator
      * @param string $key The key to use in the output structure
      * @return $this
      */
-    public function outputKey(string $key): self
+    public function outputKey(string $key): static
     {
         $this->outputKey = $key;
         return $this;
@@ -124,7 +143,7 @@ abstract class FieldValidator
      *
      * @return $this
      */
-    public function nullifyEmpty(): self
+    public function nullifyEmpty(): static
     {
         $this->pipeline[] = new PipelineStep(
             operation: static fn($value) => $value === '' || is_array($value) && $value === [] ? null : $value,
@@ -149,7 +168,7 @@ abstract class FieldValidator
         ?string $message = null,
         ?string $code = null,
         array $params = [],
-    ): self {
+    ): static {
         $code ??= ValidationCode::CUSTOM;
 
         if ($validation instanceof FieldValidator) {
@@ -195,7 +214,7 @@ abstract class FieldValidator
      * @param ?string $message Custom error message.
      * @return $this
      */
-    public function satisfiesAll(array $validations, ?string $message = null): self
+    public function satisfiesAll(array $validations, ?string $message = null): static
     {
         $message ??= 'Value must satisfy all validation rules';
         $validations = self::cloneValidatorOperands($validations);
@@ -223,7 +242,7 @@ abstract class FieldValidator
      * @param ?string $message Custom error message.
      * @return $this
      */
-    public function satisfiesAny(array $validations, ?string $message = null): self
+    public function satisfiesAny(array $validations, ?string $message = null): static
     {
         $message ??= 'Value must satisfy at least one validation rule';
         $validations = self::cloneValidatorOperands($validations);
@@ -251,7 +270,7 @@ abstract class FieldValidator
      * @param ?string $message Custom error message.
      * @return $this
      */
-    public function satisfiesNone(array $validations, ?string $message = null): self
+    public function satisfiesNone(array $validations, ?string $message = null): static
     {
         $message ??= 'Value must not satisfy any of the validation rules';
         $validations = self::cloneValidatorOperands($validations);
@@ -382,6 +401,8 @@ abstract class FieldValidator
      */
     /**
      * @param array<string, mixed> $params
+     *
+     * @internal
      */
     protected static function buildValidationOperation(
         callable $rule,
@@ -422,6 +443,8 @@ abstract class FieldValidator
      * operation from a new clone, so that {@see __clone()} can isolate pipeline state.
      *
      * @param array<string, mixed> $params
+     *
+     * @internal
      */
     protected function addValidationStep(
         callable $rule,
@@ -442,6 +465,8 @@ abstract class FieldValidator
      *
      * @param string $expected The expected type: one of the closed set string, int, float, bool,
      *                         list, map, object, or (isInstance() only) the class name.
+     *
+     * @internal
      */
     protected static function typeError(string $message, string $expected): ValidationException
     {
@@ -460,7 +485,7 @@ abstract class FieldValidator
      * @param ?string $message Optional custom error message.
      * @return $this
      */
-    public function const(mixed $value, ?string $message = null): self
+    public function const(mixed $value, ?string $message = null): static
     {
         return $this->satisfies(
             static fn($v) => self::valuesAreEqual($v, $value),
@@ -476,6 +501,8 @@ abstract class FieldValidator
      * it, int -> float widening can silently collide two distinct integers onto the same float
      * (e.g. PHP_INT_MAX and PHP_INT_MAX - 1 both round to 9.223372036854776E+18), so this is used
      * to refuse widening those instead of corrupting them.
+     *
+     * @internal
      */
     protected static function isSafeIntegerForFloat(int $value): bool
     {
@@ -490,6 +517,8 @@ abstract class FieldValidator
      * Only claims equality when the int is a {@see isSafeIntegerForFloat()} value: beyond +/-2^53
      * not every integer has an exact float representation, so an unsafe int operand (e.g.
      * PHP_INT_MAX) could otherwise false-positive against a nearby float it isn't actually equal to.
+     *
+     * @internal
      */
     protected static function valuesAreEqual(mixed $a, mixed $b): bool
     {
@@ -520,7 +549,7 @@ abstract class FieldValidator
      * @return $this
      * @throws \InvalidArgumentException If $enumClass is not an actual enum (e.g. an interface or plain class).
      */
-    public function enum(string $enumClass, ?string $message = null): self
+    public function enum(string $enumClass, ?string $message = null): static
     {
         if (!enum_exists($enumClass)) {
             throw new \InvalidArgumentException(
@@ -587,7 +616,7 @@ abstract class FieldValidator
      * @param bool $skipNull Whether to skip null values (default: true). Set to false to process null values.
      * @return $this
      */
-    public function transform(callable $transformer, bool $skipNull = true): self
+    public function transform(callable $transformer, bool $skipNull = true): static
     {
         $this->pipeline[] = new PipelineStep(
             operation: static fn(mixed $value): mixed => $transformer($value),
@@ -612,7 +641,7 @@ abstract class FieldValidator
      * @param callable ...$transformers The transformation functions (variadic arguments).
      * @return $this
      */
-    public function pipe(callable ...$transformers): self
+    public function pipe(callable ...$transformers): static
     {
         $reindexLists = !$this instanceof AssociativeValidator && !$this instanceof ObjectValidator;
         foreach ($transformers as $transformer) {
@@ -784,6 +813,8 @@ abstract class FieldValidator
      *
      * @param mixed $value The value to coerce.
      * @return mixed The coerced value.
+     *
+     * @internal
      */
     abstract protected function coerceValue(mixed $value): mixed;
 
@@ -794,6 +825,8 @@ abstract class FieldValidator
      * @param string $key The key of the field being validated.
      * @return mixed The validated value.
      * @throws ValidationException If the type validation fails.
+     *
+     * @internal
      */
     abstract protected function validateType(mixed $value, string $key): mixed;
 

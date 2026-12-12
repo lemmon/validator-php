@@ -27,7 +27,7 @@ trait AllowedValuesTrait
      * @param ?string $message Optional custom error message.
      * @return $this
      */
-    public function in(array $values, ?string $message = null): self
+    public function in(array $values, ?string $message = null): static
     {
         return $this->satisfies(
             static function ($value) use ($values): bool {

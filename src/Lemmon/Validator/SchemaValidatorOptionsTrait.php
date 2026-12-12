@@ -101,6 +101,8 @@ trait SchemaValidatorOptionsTrait
      *
      * @param array<int|string, mixed>|\stdClass $input
      * @return list<ValidationError>
+     *
+     * @internal
      */
     protected function unrecognizedKeyErrors(array|\stdClass $input): array
     {
@@ -163,6 +165,8 @@ trait SchemaValidatorOptionsTrait
 
     /**
      * Deep-clone validators in the schema; call from {@see __clone()} after `parent::__clone()`.
+     *
+     * @internal
      */
     protected function cloneSchemaFieldValidators(): void
     {

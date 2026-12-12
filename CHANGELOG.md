@@ -29,6 +29,13 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **BREAKING:** fluent methods declared on `FieldValidator` (`required()`, `default()`,
+  `satisfies()`, `transform()`, `pipe()`, and the rest), `in()`, `items()`, and `filterEmpty()`
+  now declare a `static` return type instead of `self`, matching every other fluent method. A
+  subclass that overrides one of them with a `self` return type must change it to `static`.
+  Every protected member is now marked `@internal`: the supported way to extend a validator is a
+  subclass of a concrete validator whose helpers use public methods only, and defining a new
+  type by extending `FieldValidator` directly is not supported
 - **BREAKING:** `validate()` and `tryValidate()` take only the value. The `$key` and `$input`
   parameters, which set the context handed to rule callables, are removed; schemas and `items()`
   supply that context internally, as before. PHP ignores extra positional arguments, so a call

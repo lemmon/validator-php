@@ -10,6 +10,8 @@ class BoolValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function coerceValue(mixed $value): mixed
     {
@@ -34,6 +36,8 @@ class BoolValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function validateType(mixed $value, string $key): mixed
     {

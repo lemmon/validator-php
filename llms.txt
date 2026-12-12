@@ -24,6 +24,7 @@
 - **Namespace:** `Lemmon\Validator`
 - **Entry Point:** `Validator` static factory (e.g., `Validator::isString()`).
 - **Fluency:** Validators are mutable during configuration (see Mutable Fluent API) and hold no state between validation runs.
+- **Extension:** prefer factory functions that return a configured validator. The one supported subclassing pattern is extending a concrete validator (`StringValidator`, `IntValidator`, ...) to add fluent helpers built from public methods (`satisfies()`, `pipe()`, `transform()`, built-in rules) that return `static`; every fluent method returns `static`, so chaining keeps the subclass type. Protected members are `@internal` and may change in any release; `validate()`/`tryValidate()` are `final`. Defining a new type by extending `FieldValidator` (own `validateType()`/`coerceValue()`) is not supported: use `isInstance()` or `satisfies()`.
 - **Execution:**
   - `validate(mixed $value)` throws `ValidationException`.
   - `tryValidate(mixed $value)` returns tuple `[bool $valid, mixed $data, array $errors]`, where `$errors` is a flat list of `ValidationError` objects (empty on success, so it can be iterated without a null-guard). On failure `$data` is the input value (after coercion, if enabled), never a partially validated result.

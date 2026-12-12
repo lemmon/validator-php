@@ -16,7 +16,7 @@ class ArrayValidator extends FieldValidator
      * @param FieldValidator $validator The validator for each array item.
      * @return $this
      */
-    public function items(FieldValidator $validator): self
+    public function items(FieldValidator $validator): static
     {
         $this->itemValidator = $this->coerceAll ? $validator->clone()->coerceAll() : $validator->clone();
         return $this;
@@ -28,7 +28,7 @@ class ArrayValidator extends FieldValidator
      *
      * @return $this
      */
-    public function filterEmpty(): self
+    public function filterEmpty(): static
     {
         $this->filterEmpty = true;
         return $this;
@@ -266,6 +266,8 @@ class ArrayValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function coerceValue(mixed $value): mixed
     {
@@ -301,6 +303,8 @@ class ArrayValidator extends FieldValidator
 
     /**
      * @inheritDoc
+     *
+     * @internal
      */
     protected function validateType(mixed $value, string $key): mixed
     {
