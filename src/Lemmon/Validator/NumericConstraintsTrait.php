@@ -276,7 +276,7 @@ trait NumericConstraintsTrait
     private static function assertFiniteBounds(string $method, int|float ...$bounds): void
     {
         foreach ($bounds as $bound) {
-            if (is_float($bound) && !is_finite($bound)) {
+            if (!is_finite($bound)) {
                 throw new \InvalidArgumentException(sprintf(
                     '%s() requires a finite number, got %s',
                     $method,

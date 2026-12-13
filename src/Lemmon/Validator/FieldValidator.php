@@ -500,13 +500,11 @@ abstract class FieldValidator
     }
 
     /**
-     * True if $value is within +/-2^53, the range where every integer has an exact IEEE-754 double
-     * representation and no other integer rounds to the same double (JavaScript's
-     * Number.isSafeInteger() stops one short, at 2^53 - 1, because 2^53 + 1 rounds onto 2^53; here
-     * the int is known exactly, so 2^53 itself widens safely). Beyond
-     * it, int -> float widening can silently collide two distinct integers onto the same float
-     * (e.g. PHP_INT_MAX and PHP_INT_MAX - 1 both round to 9.223372036854776E+18), so this is used
-     * to refuse widening those instead of corrupting them.
+     * True if $value is within +/-2^53, where every integer widens to a distinct IEEE-754 double
+     * (inclusive, unlike JavaScript's Number.isSafeInteger(): the int is exact, so 2^53 widens
+     * safely). Beyond it, int -> float widening can silently collide two distinct integers onto the
+     * same float (e.g. PHP_INT_MAX and PHP_INT_MAX - 1 both round to 9.223372036854776E+18), so
+     * this is used to refuse widening those instead of corrupting them.
      *
      * @internal
      */
