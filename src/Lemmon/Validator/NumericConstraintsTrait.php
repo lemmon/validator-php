@@ -21,6 +21,8 @@ trait NumericConstraintsTrait
      */
     public function min(int|float $min, ?string $message = null): static
     {
+        self::assertFiniteBounds('min', $min);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value >= $min,
             $message ?? "Value must be at least {$min}",
@@ -38,6 +40,8 @@ trait NumericConstraintsTrait
      */
     public function max(int|float $max, ?string $message = null): static
     {
+        self::assertFiniteBounds('max', $max);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value <= $max,
             $message ?? "Value must be at most {$max}",
@@ -56,6 +60,7 @@ trait NumericConstraintsTrait
      */
     public function between(int|float $min, int|float $max, ?string $message = null): static
     {
+        self::assertFiniteBounds('between', $min, $max);
         if ($min > $max) {
             throw new \InvalidArgumentException('Minimum cannot be greater than maximum for between');
         }
@@ -77,6 +82,8 @@ trait NumericConstraintsTrait
      */
     public function gt(int|float $threshold, ?string $message = null): static
     {
+        self::assertFiniteBounds('gt', $threshold);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value > $threshold,
             $message ?? "Value must be greater than {$threshold}",
@@ -94,6 +101,8 @@ trait NumericConstraintsTrait
      */
     public function gte(int|float $threshold, ?string $message = null): static
     {
+        self::assertFiniteBounds('gte', $threshold);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value >= $threshold,
             $message ?? "Value must be at least {$threshold}",
@@ -111,6 +120,8 @@ trait NumericConstraintsTrait
      */
     public function lt(int|float $threshold, ?string $message = null): static
     {
+        self::assertFiniteBounds('lt', $threshold);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value < $threshold,
             $message ?? "Value must be less than {$threshold}",
@@ -128,6 +139,8 @@ trait NumericConstraintsTrait
      */
     public function lte(int|float $threshold, ?string $message = null): static
     {
+        self::assertFiniteBounds('lte', $threshold);
+
         return $this->satisfies(
             static fn(int|float $value): bool => $value <= $threshold,
             $message ?? "Value must be at most {$threshold}",
@@ -145,6 +158,7 @@ trait NumericConstraintsTrait
      */
     public function multipleOf(int|float $divisor, ?string $message = null): static
     {
+        self::assertFiniteBounds('multipleOf', $divisor);
         if ($divisor === 0 || $divisor === 0.0) {
             throw new \InvalidArgumentException('Divisor cannot be zero for multipleOf');
         }
@@ -225,6 +239,7 @@ trait NumericConstraintsTrait
      */
     public function clampToRange(int|float $min, int|float $max): static
     {
+        self::assertFiniteBounds('clampToRange', $min, $max);
         if ($min > $max) {
             throw new \InvalidArgumentException('Minimum cannot be greater than maximum for clamp');
         }
@@ -249,5 +264,25 @@ trait NumericConstraintsTrait
             }
             return $value;
         });
+    }
+
+    /**
+     * Rejects NAN and INF bounds when the rule is built: every comparison with NAN is false, so
+     * `between(NAN, 10)` would slip past its min <= max check and `clampToRange(NAN, 10)` would
+     * ignore its lower bound; neither can be a meaningful limit.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private static function assertFiniteBounds(string $method, int|float ...$bounds): void
+    {
+        foreach ($bounds as $bound) {
+            if (is_float($bound) && !is_finite($bound)) {
+                throw new \InvalidArgumentException(sprintf(
+                    '%s() requires a finite number, got %s',
+                    $method,
+                    var_export($bound, true),
+                ));
+            }
+        }
     }
 }

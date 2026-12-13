@@ -40,14 +40,15 @@ final readonly class ValidationError implements \JsonSerializable
      *
      * A string path is split on dots for backward compatibility. Pass a segment list when a key
      * contains a literal dot, is empty, or must retain the distinction between an integer index
-     * and a numeric string key.
+     * and a numeric string key. Only the order of the segments counts: their array keys are
+     * ignored, so a sliced or filtered list is fine.
      *
-     * @param string|list<int|string> $path
+     * @param string|array<int|string> $path
      * @param array<string, mixed> $params
      */
     public function __construct(string|array $path, string $code, string $message, array $params = [])
     {
-        $segments = is_string($path) ? self::segmentsFromString($path) : $path;
+        $segments = is_string($path) ? self::segmentsFromString($path) : array_values($path);
         $this->segments = array_map(
             static fn(int|string $segment): int|string => is_string($segment) ? self::utf8Safe($segment) : $segment,
             $segments,

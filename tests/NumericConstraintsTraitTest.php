@@ -64,3 +64,22 @@ it('should clamp a float to integer bounds and return a float', function () {
     expect($validator->validate(50.5))->toBe(50.5);
     expect(Validator::isInt()->clampToRange(0, 100)->validate(150))->toBe(100);
 });
+
+dataset('non-finite numeric bounds', [
+    'min(NAN)' => [fn() => Validator::isFloat()->min(NAN), 'min()'],
+    'max(INF)' => [fn() => Validator::isFloat()->max(INF), 'max()'],
+    'between(NAN, 10)' => [fn() => Validator::isFloat()->between(NAN, 10), 'between()'],
+    'between(0, INF)' => [fn() => Validator::isInt()->between(0, INF), 'between()'],
+    'gt(-INF)' => [fn() => Validator::isFloat()->gt(-INF), 'gt()'],
+    'gte(NAN)' => [fn() => Validator::isFloat()->gte(NAN), 'gte()'],
+    'lt(INF)' => [fn() => Validator::isFloat()->lt(INF), 'lt()'],
+    'lte(NAN)' => [fn() => Validator::isFloat()->lte(NAN), 'lte()'],
+    'multipleOf(NAN)' => [fn() => Validator::isFloat()->multipleOf(NAN), 'multipleOf()'],
+    'clampToRange(NAN, 10)' => [fn() => Validator::isFloat()->clampToRange(NAN, 10), 'clampToRange()'],
+]);
+
+it('should reject a NAN or INF bound when the rule is built', function (Closure $build, string $method) {
+    // NAN compares false with everything, so clampToRange(NAN, 10) would skip its min <= max
+    // check and then leave every value below the bound unchanged.
+    expect($build)->toThrow(InvalidArgumentException::class, "{$method} requires a finite number");
+})->with('non-finite numeric bounds');

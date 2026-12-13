@@ -188,6 +188,15 @@ it('serializes exact segments where the dotted path is ambiguous', function () {
     expect($json['segments'])->toBe(['a.b', 1]);
 });
 
+it('serializes segments given with gaps in their keys as a JSON list', function () {
+    $error = new ValidationError([2 => 'foo', 5 => 'bar'], ValidationCode::CUSTOM, 'x');
+
+    expect($error->getSegments())->toBe(['foo', 'bar']);
+    expect(json_encode($error))->toContain('"segments":["foo","bar"]');
+    // Filtering ignores the keys the same way, so the same array finds the error again.
+    expect((new ValidationException([$error]))->getErrors([2 => 'foo', 5 => 'bar']))->toBe([$error]);
+});
+
 it('serializes an integer segment outside the JavaScript safe range as a string', function () {
     // Number.MAX_SAFE_INTEGER is 2^53 - 1: 2^53 itself is not safe, as 2^53 + 1 parses to it
     $segments = [

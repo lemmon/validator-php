@@ -566,7 +566,7 @@ class UserSchemas
 
 ### Array Methods
 
-#### `items(FieldValidator $validator): ArrayValidator`
+#### `items(FieldValidator $validator): static`
 
 Sets validation rules for each item in the array.
 
@@ -598,7 +598,7 @@ $userArray = Validator::isArray()->items(
 
 ---
 
-#### `filterEmpty(): ArrayValidator`
+#### `filterEmpty(): static`
 
 Removes empty values (empty strings and `null`) from arrays and automatically reindexes them to maintain the indexed array structure.
 
@@ -630,7 +630,7 @@ $result = $tagsValidator->validate($formTags); // Result: ['php', 'javascript', 
 
 ---
 
-#### `notEmpty(?string $message = null): ArrayValidator`
+#### `notEmpty(?string $message = null): static`
 
 Ensures the array contains at least one item. It behaves like `minItems(1)` but reports the `NOT_EMPTY` code (rather than `ARRAY_TOO_FEW_ITEMS`) with a clearer default message.
 
@@ -648,7 +648,7 @@ $validator->validate([]); // Throws ValidationException
 
 ---
 
-#### `uniqueField(string $fieldName, ?string $message = null): ArrayValidator`
+#### `uniqueField(string $fieldName, ?string $message = null): static`
 
 Validates that a nested field is unique across all array items. All members of a duplicate group receive errors with field-level error paths automatically. Items where the field is null or missing are skipped. Works with associative arrays and objects.
 
@@ -695,7 +695,7 @@ $schema->validate([
 
 All validators created by the factory methods inherit these universal methods from `FieldValidator`:
 
-### `nullifyEmpty(): self`
+### `nullifyEmpty(): static`
 
 Converts an empty string (`''`) or an empty array (`[]`) to `null`. It is a pipeline step, so it runs in the order written and after the type check.
 
@@ -732,7 +732,7 @@ $validator = Validator::isString()
 
 ---
 
-### `required(?string $message = null): self`
+### `required(?string $message = null): static`
 
 Marks the field as required, meaning the final value cannot be `null` (a missing schema key counts as `null`). It is a flag, not a pipeline step: wherever it appears in the chain, it is checked last, after the pipeline and after `default()` has had its chance. An empty string or empty array is not `null` and satisfies `required()`; combine it with `nullifyEmpty()` or `notEmpty()` to reject those.
 
@@ -760,7 +760,7 @@ $optionalString = Validator::isString(); // No required() call
 
 ---
 
-### `coerce(): self`
+### `coerce(): static`
 
 Enables type coercion of the input, applied once before the type check. It is form-safe on its own: an empty string becomes `null` on every typed validator except `isString()`.
 
@@ -787,7 +787,7 @@ converts integers only. The full reference is in
 
 ---
 
-### `default(mixed $value): self`
+### `default(mixed $value): static`
 
 Sets a default value used when the value is `null` after the pipeline has run. Like `required()`, it is a flag: its position in the chain does not matter. The default is returned exactly as given. It is not coerced, validated, or passed through the pipeline, so on a schema validator `->default([])` yields `[]`, not an array filled with the nested fields' defaults.
 
@@ -803,7 +803,7 @@ $result = $validator->validate(''); // Returns: 'N/A'
 
 ---
 
-### `defaultUsing(callable $factory): self`
+### `defaultUsing(callable $factory): static`
 
 Invokes the factory whenever validation resolves to null, so each validation run receives a fresh default value.
 
@@ -819,7 +819,7 @@ Use this whenever the default contains mutable objects — whether a plain objec
 
 ---
 
-### `outputKey(string $key): self`
+### `outputKey(string $key): static`
 
 **Schema fields only.** Emits the validated value under a different key than the input field. Only applies when the validator is used inside `Validator::isAssociative()` or `Validator::isObject()`.
 
@@ -844,7 +844,7 @@ Output keys must be unique within a schema: if two fields resolve to the same ou
 
 ---
 
-### `enum(string $enumClass, ?string $message = null): self`
+### `enum(string $enumClass, ?string $message = null): static`
 
 **Available on:** All validators (`FieldValidator` base)
 
@@ -887,7 +887,7 @@ $color->validate('Red'); // Valid
 
 ---
 
-### `const(mixed $value, ?string $message = null): self`
+### `const(mixed $value, ?string $message = null): static`
 
 **Available on:** All validators (`FieldValidator` base)
 
@@ -916,7 +916,7 @@ $draft = Validator::isString()->const('draft', 'Status must be draft');
 
 ---
 
-### `in(array $values, ?string $message = null): self`
+### `in(array $values, ?string $message = null): static`
 
 **Available on:** `StringValidator`, `IntValidator`, `FloatValidator`, `BoolValidator` only
 
@@ -953,7 +953,7 @@ $validator = Validator::isString()
 
 All validators support enhanced logical combinators for complex validation scenarios:
 
-### `satisfiesAny(array $validations, ?string $message = null): self`
+### `satisfiesAny(array $validations, ?string $message = null): static`
 
 Validates that the value passes ANY of the provided validators or callables.
 
@@ -973,7 +973,7 @@ $result3 = $flexibleValidator->validate('192.168.1.1'); // Valid (IP)
 
 ---
 
-### `satisfiesAll(array $validations, ?string $message = null): self`
+### `satisfiesAll(array $validations, ?string $message = null): static`
 
 Validates that the value passes ALL of the provided validators or callables.
 
@@ -991,7 +991,7 @@ $strongPassword = Validator::isString()
 
 ---
 
-### `satisfiesNone(array $validations, ?string $message = null): self`
+### `satisfiesNone(array $validations, ?string $message = null): static`
 
 Validates that the value satisfies NONE of the provided validators or callables.
 
@@ -1007,7 +1007,7 @@ $safeUsername = Validator::isString()
 
 ---
 
-### `satisfies(callable|FieldValidator $validation, ?string $message = null, ?string $code = null, array $params = []): self`
+### `satisfies(callable|FieldValidator $validation, ?string $message = null, ?string $code = null, array $params = []): static`
 
 Custom validation accepting both callables and `FieldValidator` instances. A callable receives `($value, $key, $input)` and is skipped when the value is `null`. `$code` sets the structured error code (default `CUSTOM`), and `$params` are recorded on the error and fill `{name}` placeholders in the message. A `FieldValidator` operand is a pass/fail check: the value is not changed by it and its own errors are not surfaced.
 

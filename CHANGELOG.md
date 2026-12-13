@@ -15,10 +15,10 @@ All notable changes to this project will be documented in this file.
   type by extending `FieldValidator` directly is not supported
 - **BREAKING:** `validate()` and `tryValidate()` take only the value. The `$key` and `$input`
   parameters, which set the context handed to rule callables, are removed; schemas and `items()`
-  supply that context internally, as before. PHP ignores extra positional arguments, so a call
-  that still passes them keeps working but its rules now receive `''` and `null`; a call that
-  names them (`key:`, `input:`) throws `Error` and must be updated. Validate the container with a
-  schema instead, so its fields get their key and parent
+  supply that context internally, as before. A call that still passes them throws
+  `ArgumentCountError` (`Error` when they are named), instead of PHP silently dropping them and
+  running the rules with a `null` `$input`. Validate the container with a schema instead, so its
+  fields get their key and parent
 - **BREAKING:** `validate()` and `tryValidate()` are `final`. Schemas and `items()` no longer call
   them, so an override would apply at the root but be skipped for the same validator nested as a
   field or item. A subclass that overrides either now fails to load; move the check into
@@ -89,7 +89,8 @@ All notable changes to this project will be documented in this file.
 - **BREAKING:** `pipe()` no longer drops string keys. A step that receives a list is reindexed
   only when it returns an array whose keys are all integers. A non-empty list that comes back with
   a string key throws `LogicException`: the same step on numeric data would lose its keys, so
-  build maps in `transform()`. `isAssociative()` and `isObject()` never reindex, so a map emptied by a
+  build maps in `transform()`; on `isArray()` an empty list throws too, until a `transform()` step, since `[]` there is a list.
+  `isAssociative()` and `isObject()` never reindex, so a map emptied by a
   `transform()` keeps the keys a later `pipe()` adds. Every other validator decides by what each
   step receives, not by its own type, so a list passing through a combinator's `pipe()`
   (`Validator::anyOf([...])->pipe('array_filter')`) is reindexed too
@@ -99,6 +100,10 @@ All notable changes to this project will be documented in this file.
   type check and always carries `expected`. Fix the schema so each rule receives the type it
   declares; a `transform()` that can fail on bad input (`createFromFormat()` returning `false`)
   must come after the rule that rejects that input (`date()`)
+- **BREAKING:** numeric rules (`min()`, `max()`, `between()`, `gt()`, `gte()`, `lt()`, `lte()`,
+  `multipleOf()`, `clampToRange()`) throw `InvalidArgumentException` for a `NAN` or `INF` bound or
+  divisor. `NAN` compares false with everything, so `clampToRange(NAN, 10)` passed its min/max
+  check and then left values below 10 unchanged
 - **BREAKING:** `contains(validator)` no longer counts a `null` item, or an item the operand turns
   into `null` (`''` under `isInt()->coerce()`), as a match. The operand skipped `null`, so
   `contains(Validator::isString()->email())` accepted `[null]` unless the operand was `required()`
@@ -111,6 +116,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- `ValidationError` built from a path list with gaps in its keys (`[2 => 'a', 5 => 'b']`) no
+  longer serializes `segments` as a JSON object; the segments are reindexed into a list
 - `uuid()`, `time()`, `hex()`, and `base64()` no longer accept a value with a trailing newline
   (`"ff\n"`); their patterns let `$` match before a final newline
 - `Validator::isObject()->coerce()->passthrough()` no longer crashes with an uncaught `Error` when

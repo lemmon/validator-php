@@ -118,6 +118,24 @@ it('runs a contains() operand on each item on its own', function () {
     expect($seen)->toBe([['', null]]);
 });
 
+it('rejects the removed $key and $input arguments instead of silently dropping them', function () {
+    // A 0.19 caller passing them would otherwise run its rules with a null $input and pass.
+    $seen = [];
+    $validator = context_recorder($seen);
+
+    expect(fn() => $validator->validate('x', 'name', ['name' => 'x']))
+        ->toThrow(
+            ArgumentCountError::class,
+            'validate() takes only the value',
+        );
+    expect(fn() => $validator->tryValidate('x', 'name'))
+        ->toThrow(
+            ArgumentCountError::class,
+            'tryValidate() takes only the value',
+        );
+    expect($seen)->toBe([]);
+});
+
 it('keeps validate() and tryValidate() final', function () {
     foreach (['validate', 'tryValidate'] as $method) {
         expect((new \ReflectionMethod(FieldValidator::class, $method))->isFinal())->toBeTrue();

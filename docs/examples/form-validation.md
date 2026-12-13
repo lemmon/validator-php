@@ -280,13 +280,13 @@ class UserRegistrationValidator
                 ->required('First name is required')
                 ->minLength(2, 'First name must be at least 2 characters')
                 ->maxLength(50, 'First name cannot exceed 50 characters')
-                ->pattern('/^[A-Za-z\s\'-]+$/', 'First name can only contain letters, spaces, hyphens, and apostrophes'),
+                ->pattern('/^[A-Za-z\s\'-]+$/D', 'First name can only contain letters, spaces, hyphens, and apostrophes'),
 
             'last_name' => Validator::isString()
                 ->required('Last name is required')
                 ->minLength(2, 'Last name must be at least 2 characters')
                 ->maxLength(50, 'Last name cannot exceed 50 characters')
-                ->pattern('/^[A-Za-z\s\'-]+$/', 'Last name can only contain letters, spaces, hyphens, and apostrophes'),
+                ->pattern('/^[A-Za-z\s\'-]+$/D', 'Last name can only contain letters, spaces, hyphens, and apostrophes'),
 
             // Contact Information
             'email' => Validator::isString()

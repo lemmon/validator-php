@@ -30,6 +30,8 @@ abstract class FieldValidator
     protected ?string $requiredMessage = null;
     /** @internal */
     protected ?string $outputKey = null;
+    /** Whether a transform() step has been added, after which pipe() no longer knows the type. */
+    private bool $hasTransform = false;
 
     /**
      * Creates a deep copy of the validator: nested schemas, item validators, and validator operands
@@ -622,6 +624,7 @@ abstract class FieldValidator
      */
     public function transform(callable $transformer, bool $skipNull = true): static
     {
+        $this->hasTransform = true;
         $this->pipeline[] = new PipelineStep(
             operation: static fn(mixed $value): mixed => $transformer($value),
             skipNull: $skipNull,
@@ -648,12 +651,16 @@ abstract class FieldValidator
     public function pipe(callable ...$transformers): static
     {
         $reindexLists = !$this instanceof AssociativeValidator && !$this instanceof ObjectValidator;
+        // Before any transform(), an isArray() value is known to be a list; after one, a pipe()
+        // works with whatever the transform returned, which may be an (empty) map
+        $listOnly = $this instanceof ArrayValidator && !$this->hasTransform;
         foreach ($transformers as $transformer) {
             $this->pipeline[] = new PipelineStep(
                 operation: static fn(mixed $value): mixed => self::checkPipeResult(
                     $value,
                     $transformer($value),
                     $reindexLists,
+                    $listOnly,
                 ),
                 skipNull: true,
             );
@@ -666,7 +673,7 @@ abstract class FieldValidator
      *
      * @throws \LogicException When the step changed the type, or turned a finite float into NAN/INF
      */
-    private static function checkPipeResult(mixed $before, mixed $after, bool $reindexLists): mixed
+    private static function checkPipeResult(mixed $before, mixed $after, bool $reindexLists, bool $listOnly): mixed
     {
         if ($after === null) {
             return null;
@@ -717,8 +724,10 @@ abstract class FieldValidator
             }
             // A list turned into a map: its keys would survive only while they are not numeric
             // ('USD' stays, '100' becomes an int key and is reindexed away), so the conversion is
-            // rejected outright. [] is exempt: an empty list is also an empty map.
-            if ($before === []) {
+            // rejected outright. [] is exempt, since an empty list is also an empty map, except on
+            // isArray() before any transform(): there [] is a list, and exempting it would hide
+            // the bug until the first non-empty input.
+            if ($before === [] && !$listOnly) {
                 return $after;
             }
             throw new \LogicException(
@@ -744,9 +753,13 @@ abstract class FieldValidator
      * @param mixed $value The value to validate.
      * @return mixed The validated and potentially coerced value.
      * @throws ValidationException If validation fails.
+     * @throws \ArgumentCountError If called with more than the value (see tryValidate()).
      */
     final public function validate(mixed $value): mixed
     {
+        if (\func_num_args() > 1) {
+            throw self::tooManyArguments('validate');
+        }
         [$valid, $data, $errors] = $this->tryValidate($value);
         if (!$valid) {
             throw new ValidationException(
@@ -768,10 +781,24 @@ abstract class FieldValidator
      *                                                 - bool: true if validation is successful, false otherwise.
      *                                                 - mixed: The validated and potentially coerced value on success, or the (possibly coerced) input value on failure.
      *                                                 - array: A list of structured {@see ValidationError} objects on failure, or an empty list on success, so consumers can iterate it unconditionally.
+     * @throws \ArgumentCountError If called with more than the value. Before 0.20 the second and
+     *                             third arguments set the rule context ($key, $input); PHP would
+     *                             silently drop them, so a rule reading $input would pass.
      */
     final public function tryValidate(mixed $value): array
     {
+        if (\func_num_args() > 1) {
+            throw self::tooManyArguments('tryValidate');
+        }
         return $this->validateInContext($value, '', null);
+    }
+
+    private static function tooManyArguments(string $method): \ArgumentCountError
+    {
+        return new \ArgumentCountError(sprintf(
+            '%s() takes only the value; the $key and $input rule context is supplied by schemas and items()',
+            $method,
+        ));
     }
 
     /**

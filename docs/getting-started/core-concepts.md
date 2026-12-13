@@ -201,7 +201,9 @@ $result = Validator::isString()
   keys are never dropped, and `isAssociative()`/`isObject()` never reindex, since their integer
   keys are field names. Turning a list into a map belongs in `transform()`: a non-empty list that
   comes back with a string key throws `LogicException`, because the same step on numeric data
-  (`array_combine()` on `['7', '9']`) would look like a sparse list and lose its keys
+  (`array_combine()` on `['7', '9']`) would look like a sparse list and lose its keys. On
+  `isArray()` an empty list throws too (until a `transform()` step), so the bug shows on the first
+  run rather than the first non-empty input
 - **Null handling** - `pipe()` always skips null values, so optional fields never reach your
   callables. A step may return `null` to say "nothing left"; `required()` then fails
 - **Same type, enforced** - Each step must return the same kind of value it received: string, int,

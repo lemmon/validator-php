@@ -270,7 +270,11 @@ becoming validation failures for every input:
 ```php
 Validator::isInt()->between(10, 1); // InvalidArgumentException
 Validator::isFloat()->multipleOf(0); // InvalidArgumentException
+Validator::isFloat()->clampToRange(NAN, 10); // InvalidArgumentException: bounds must be finite
 ```
+
+Every numeric rule rejects a `NAN` or `INF` bound or divisor. `NAN` compares false with everything,
+so it would slip past the `between()` order check and make `clampToRange()` ignore its lower bound.
 
 Negative `multipleOf()` divisors are valid and behave like their positive equivalent.
 

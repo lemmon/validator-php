@@ -1122,6 +1122,11 @@ dataset('pipe() steps that change the type', [
     ],
     'float to -INF (log)' => [fn() => Validator::isFloat()->pipe('log'), 0.0, 'into -INF'],
     'float to NAN (sqrt)' => [fn() => Validator::isFloat()->pipe('sqrt'), -1.0, 'into NAN'],
+    'empty list to map on isArray()' => [
+        fn() => Validator::isArray()->pipe(fn(array $l) => $l + ['a' => 1]),
+        [],
+        'use transform() to build a map',
+    ],
     'list to map with string keys' => [
         fn() => Validator::isArray()->pipe(fn(array $l) => array_combine($l, $l)),
         ['USD', 'EUR'],
@@ -1179,12 +1184,18 @@ it('should accept pipe() steps that keep the type, return null, or widen int to 
             ->pipe(fn(bool $b) => !$b)
             ->validate(true),
     )->toBeFalse();
-    // An empty list may come back as a map: [] is also an empty map.
+    // An empty array may come back as a map where it is not known to be a list: [] is also an
+    // empty map (on isArray() before any transform() it is a list, so the same step throws there).
     expect(
-        Validator::isArray()
+        (new MixedValidator())
             ->pipe(fn(array $l) => $l + ['a' => 1])
             ->validate([]),
     )->toBe(['a' => 1]);
+    $counts = Validator::isArray()
+        ->transform('array_count_values')
+        ->pipe(fn(array $c) => $c + ['missing' => 0]);
+    expect($counts->validate([]))->toBe(['missing' => 0]);
+    expect($counts->validate(['red']))->toBe(['red' => 1, 'missing' => 0]);
     expect(
         Validator::isInstance(\DateTimeInterface::class)
             ->pipe(\DateTimeImmutable::createFromInterface(...))

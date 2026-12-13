@@ -41,7 +41,8 @@ class ValidationException extends \Exception
      * The trailing-dot match means `getErrors('name')` will not pick up a sibling like `name_full`.
      * Returns an empty list (never null) when nothing matches.
      *
-     * @param string|list<int|string>|null $path Optional field path to filter by.
+     * @param string|array<int|string>|null $path Optional field path to filter by. A segment
+     *                                            array's keys are ignored, as in ValidationError.
      * @return array<int, ValidationError>
      */
     public function getErrors(string|array|null $path = null): array
@@ -51,6 +52,7 @@ class ValidationException extends \Exception
         }
 
         if (is_array($path)) {
+            $path = array_values($path);
             return array_values(array_filter(
                 $this->errors,
                 static fn(ValidationError $error): bool => self::isSegmentPrefix($path, $error->getSegments()),

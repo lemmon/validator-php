@@ -352,7 +352,7 @@ $result = Validator::isArray()
     ->pipe('array_unique', 'array_reverse')    // Array operations (same type)
     ->transform(fn($v) => implode(',', $v))    // Array → String (type change)
     ->pipe('trim', 'strtoupper')               // String operations (same type)
-    ->validate(['a', 'b', 'a']); // Returns: "A,B"
+    ->validate(['a', 'b', 'a']); // Returns: "B,A"
 
 // Null handling: default behavior (skips null)
 $date = Validator::isString()
