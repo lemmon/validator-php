@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- `isInt()->coerce()`, `isFloat()->coerce()`, and `isBool()->coerce()` now trim surrounding ASCII
+  whitespace (space, tab, newline, carriage return, vertical tab, form feed) before converting a
+  string, so form input such as `' 100.50'`, `"42\n"` (as returned by `fgets()`), or `'true '`
+  converts instead of failing with `INVALID_TYPE`. A whitespace-only string becomes `null`, like
+  `''`. This reverses the 0.20 whitespace rule for `isFloat()` and `isInt()`, which gave a schema no
+  way to trim, since `pipe()` runs after the type check. NUL bytes, non-breaking spaces, and inner
+  whitespace (`'1 000'`) still fail; a string that fails is left as submitted. `isString()` is
+  unchanged (#4)
+
+### Fixed
+
+- `ValidationException::__construct()` now throws `InvalidArgumentException` when an entry is not a
+  `ValidationError`. Passing the pre-0.16 list of message strings used to construct without
+  complaint and fail later, as an `Error` in whatever read `getErrors()` (#2)
+
 ## [0.20.0] - 2026-12-14
 
 ### Changed

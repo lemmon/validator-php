@@ -215,8 +215,9 @@ try {
 ```
 
 Integer coercion is deliberately narrow: an optional sign followed by digits (leading zeros are
-fine). It rejects decimal strings, scientific notation (`'1e3'`), floats such as `5.0`, booleans,
-and strings with surrounding whitespace (`' 5'`); trim first if your input may be padded.
+fine). Surrounding whitespace is trimmed first (`' 5'` → `5`), and a whitespace-only string
+becomes `null`, like `''`. It rejects decimal strings, scientific notation (`'1e3'`), floats such as
+`5.0`, and booleans.
 
 ### Float Coercion
 
@@ -232,8 +233,9 @@ $result = $coercingFloat->validate(42); // Returns: 42.0 (float)
 ```
 
 Float coercion accepts what PHP's `is_numeric()` accepts, which includes scientific notation
-(`'1e3'` → `1000.0`) and a leading dot (`'.5'`), except surrounding whitespace: `' 1.5'` is
-rejected, as it is by `isInt()->coerce()`. An integer-form string is converted only within +/-2^53.
+(`'1e3'` → `1000.0`) and a leading dot (`'.5'`). Surrounding whitespace is trimmed first
+(`' 100.50'` → `100.5`), as in `isInt()->coerce()`. An integer-form string is converted only within
++/-2^53.
 
 `isFloat()` rejects `NAN`, `INF`, and `-INF` with `INVALID_TYPE`, with or without `coerce()`.
 Infinity is reachable from external input, and both paths fail instead of letting `INF` through

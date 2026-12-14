@@ -455,17 +455,24 @@ $result = $arrayValidator->validate($obj); // Returns: ['key' => 'value']
 Coercion runs once, on the raw input, before the type check. A value it cannot convert is left
 unchanged and then fails the type check with `INVALID_TYPE`.
 
+`isInt()`, `isFloat()`, and `isBool()` trim surrounding ASCII whitespace (space, tab, newline,
+carriage return, vertical tab, form feed) from a string before converting it, so form input such as
+`' 42'` or `"true\n"` converts. A whitespace-only string counts as empty and becomes `null`, like
+`''`. NUL bytes, non-breaking spaces, and inner whitespace (`'1 000'`) are not trimmed, and a string
+that still fails to convert is left as submitted, untrimmed. `isString()` never trims: whitespace is
+part of a string's value, so use `pipe('trim')`.
+
 What each validator accepts without `coerce()`, and what `coerce()` additionally converts:
 
 - **`isString()`** accepts strings. `coerce()` converts integers: `123` → `'123'`. `''` stays `''`.
 - **`isInt()`** accepts integers. `coerce()` converts integer-form strings within the platform
-  range: `'42'`, `'-7'`, `'+5'`, `'007'`. `''` → `null`.
+  range: `'42'`, `'-7'`, `'+5'`, `'007'`, `' 42'`. `''` and whitespace-only → `null`.
 - **`isFloat()`** accepts finite floats and integers within +/-2^53. `coerce()` converts numeric
-  strings as PHP's `is_numeric()` defines them, without surrounding whitespace: `'1.5'`, `'.5'`,
-  `'1e3'`; integer-form strings only within +/-2^53. `''` → `null`.
+  strings as PHP's `is_numeric()` defines them: `'1.5'`, `'.5'`, `'1e3'`, `"100.50\n"`;
+  integer-form strings only within +/-2^53. `''` and whitespace-only → `null`.
 - **`isBool()`** accepts booleans. `coerce()` converts, case-insensitively, `'true'`/`'on'`/`'1'`
   (→ `true`) and `'false'`/`'off'`/`'0'` (→ `false`), plus the integers `1` and `0`.
-  `''` → `null`.
+  `''` and whitespace-only → `null`.
 - **`isArray()`** accepts lists. `coerce()` reindexes arrays with only integer keys, in their
   existing order (`[0 => 'a', 2 => 'c']` → `['a', 'c']`), and wraps any scalar into a one-item
   list: `'x'` → `['x']`, `0` → `[0]`, `false` → `[false]`. `''` → `null`.
@@ -482,9 +489,6 @@ Conversions that are deliberately **not** performed:
   mistake, not text, and a float has already lost its original spelling (`'1.10'` arrived as `1.1`).
 - `isInt()->coerce()` rejects decimal strings (`'12.5'`), scientific notation (`'1e3'`), floats
   (`5.0`), and booleans.
-- `isInt()->coerce()` and `isFloat()->coerce()` reject strings with leading or trailing whitespace
-  (`' 5'`, `"1.5\n"`). Coercion runs before the pipeline, so `pipe('trim')` cannot help; trim the
-  raw input first if it may carry whitespace.
 - `isBool()->coerce()` rejects `'yes'`/`'no'`, any integer other than `1` or `0`, and every float
   (`1.0` included), as `isInt()->coerce()` rejects `5.0`.
 - `isArray()->coerce()` rejects an array with any non-numeric string key: dropping the keys of a map

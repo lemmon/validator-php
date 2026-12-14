@@ -243,3 +243,15 @@ it('handles an empty error list', function () {
     expect($exception->getErrors())->toBe([]);
     expect($exception->getErrors('anything'))->toBe([]);
 });
+
+it('rejects entries that are not ValidationError', function (array $errors, string $message) {
+    expect(static fn() => new ValidationException($errors))->toThrow(InvalidArgumentException::class, $message);
+})->with([
+    // The pre-0.16 argument: a list of message strings
+    'message string' => [['Must be a JSON object'], 'got string at index 0'],
+    'after a valid entry' => [
+        [new ValidationError([], 'CUSTOM', 'ok'), ['path' => 'name']],
+        'got array at index 1',
+    ],
+    'keyed entry' => [['name' => null], "got null at index 'name'"],
+]);

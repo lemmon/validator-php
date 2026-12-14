@@ -13,9 +13,26 @@ class ValidationException extends \Exception
 
     /**
      * @param array<ValidationError> $errors
+     * @throws \InvalidArgumentException If an entry is not a {@see ValidationError} (such as the
+     *                                   list of message strings taken before 0.16), so the mistake
+     *                                   fails where the exception is built rather than later in
+     *                                   whatever reads getErrors().
      */
     public function __construct(array $errors)
     {
+        foreach ($errors as $key => $error) {
+            // The docblock types $errors for callers; at runtime any array can arrive.
+            // @phpstan-ignore instanceof.alwaysTrue
+            if (!$error instanceof ValidationError) {
+                throw new \InvalidArgumentException(sprintf(
+                    'ValidationException expects a list of %s, got %s at index %s',
+                    ValidationError::class,
+                    get_debug_type($error),
+                    var_export($key, true),
+                ));
+            }
+        }
+
         $this->errors = array_values($errors);
 
         // Each ValidationError serializes to a JSON-clean shape (see ValidationError::jsonSerialize),

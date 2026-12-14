@@ -514,6 +514,19 @@ abstract class FieldValidator
     }
 
     /**
+     * Trims surrounding ASCII whitespace (space, tab, newline, carriage return, vertical tab, form
+     * feed) from a string about to be coerced into a number or boolean, so form input such as
+     * ' 42' or "true\n" converts. Unlike PHP's default trim(), NUL bytes are kept, so "5\0" still
+     * fails the type check.
+     *
+     * @internal
+     */
+    protected static function trimForCoercion(string $value): string
+    {
+        return trim($value, " \t\n\r\v\f");
+    }
+
+    /**
      * Strict equality (===), except an int and a float of the same numeric value are treated as
      * equal. Shared by {@see const()} and {@see AllowedValuesTrait::in()} so allowed values written
      * as int literals still match after {@see FloatValidator::validateType()} widens the input.

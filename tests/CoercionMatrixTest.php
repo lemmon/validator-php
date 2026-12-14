@@ -49,15 +49,20 @@ it('converts the documented inputs', function (string $type, mixed $input, mixed
     'string: string unchanged' => ['string', 'abc', 'abc'],
     'string: empty string stays' => ['string', '', ''],
 
-    // isInt(): integer-form strings in platform range; '' -> null
+    // isInt(): integer-form strings in platform range, surrounding whitespace trimmed; '' and whitespace -> null
     'int: digits' => ['int', '42', 42],
     'int: negative' => ['int', '-7', -7],
     'int: explicit plus' => ['int', '+5', 5],
     'int: leading zeros' => ['int', '007', 7],
     'int: int unchanged' => ['int', 42, 42],
     'int: empty string' => ['int', '', null],
+    'int: leading space' => ['int', ' 5', 5],
+    'int: trailing space' => ['int', '5 ', 5],
+    'int: trailing newline' => ['int', "5\n", 5],
+    'int: padded tab and CRLF' => ['int', "\t-7\r\n", -7],
+    'int: whitespace only' => ['int', "  \n", null],
 
-    // isFloat(): is_numeric() strings without surrounding whitespace; '' -> null
+    // isFloat(): is_numeric() strings, surrounding whitespace trimmed; '' and whitespace -> null
     'float: decimal' => ['float', '1.5', 1.5],
     'float: leading dot' => ['float', '.5', 0.5],
     'float: exponent' => ['float', '1e3', 1000.0],
@@ -68,8 +73,13 @@ it('converts the documented inputs', function (string $type, mixed $input, mixed
     'float: smallest safe int string' => ['float', '-9007199254740992', -9_007_199_254_740_992.0],
     'float: float unchanged' => ['float', 1.5, 1.5],
     'float: empty string' => ['float', '', null],
+    'float: leading space' => ['float', ' 100.50', 100.5],
+    'float: trailing space' => ['float', '1.5 ', 1.5],
+    'float: trailing newline' => ['float', "100.50\n", 100.5],
+    'float: padded integer-form string' => ['float', " 5\n", 5.0],
+    'float: whitespace only' => ['float', ' ', null],
 
-    // isBool(): true/on/1 and false/off/0, case-insensitive, plus the ints 1/0; '' -> null
+    // isBool(): true/on/1 and false/off/0, case-insensitive, whitespace trimmed, plus the ints 1/0; '' -> null
     'bool: native true' => ['bool', true, true],
     'bool: native false' => ['bool', false, false],
     'bool: true' => ['bool', 'true', true],
@@ -82,6 +92,10 @@ it('converts the documented inputs', function (string $type, mixed $input, mixed
     'bool: string 0' => ['bool', '0', false],
     'bool: int 0' => ['bool', 0, false],
     'bool: empty string' => ['bool', '', null],
+    'bool: padded' => ['bool', ' 1', true],
+    'bool: trailing space' => ['bool', 'true ', true],
+    'bool: trailing newline' => ['bool', "off\n", false],
+    'bool: whitespace only' => ['bool', "\t", null],
 
     // isArray(): sparse lists reindexed, scalars wrapped; '' -> null
     'array: list unchanged' => ['array', ['a', 'b'], ['a', 'b']],
@@ -136,23 +150,22 @@ it('rejects the documented inputs with INVALID_TYPE, leaving them unconverted', 
     'string: whole float' => ['string', 1.0],
     'string: array' => ['string', ['a']],
 
-    // isInt(): no truncation, no whitespace, no floats or booleans
+    // isInt(): no truncation, no floats or booleans; only ASCII whitespace is trimmed
     'int: decimal string' => ['int', '12.5'],
     'int: exponent' => ['int', '1e3'],
-    'int: leading space' => ['int', ' 5'],
-    'int: trailing space' => ['int', '5 '],
-    'int: trailing newline' => ['int', "5\n"],
+    'int: trailing NUL byte' => ['int', "5\0"],
+    'int: non-breaking space' => ['int', "\u{00A0}5"],
+    'int: inner space' => ['int', '1 000'],
     'int: out of range' => ['int', '99999999999999999999'],
     'int: whole float' => ['int', 5.0],
     'int: true' => ['int', true],
     'int: false' => ['int', false],
     'int: word' => ['int', 'abc'],
 
-    // isFloat(): no whitespace, no non-finite values, nothing beyond +/-2^53 as an integer
-    'float: leading space' => ['float', ' 1.5'],
-    'float: trailing space' => ['float', '1.5 '],
-    'float: trailing newline' => ['float', "1.5\n"],
-    'float: padded integer-form string' => ['float', " 5\n"],
+    // isFloat(): no non-finite values, nothing beyond +/-2^53 as an integer
+    'float: trailing NUL byte' => ['float', "1.5\0"],
+    'float: padded overflowing string' => ['float', ' 1e309'],
+    'float: padded unsafe integer-form string' => ['float', ' 9007199254740993'],
     'float: overflowing string' => ['float', '1e309'],
     'float: negative overflowing string' => ['float', '-1e309'],
     'float: unsafe integer-form string' => ['float', '9007199254740993'],
@@ -172,8 +185,8 @@ it('rejects the documented inputs with INVALID_TYPE, leaving them unconverted', 
     'bool: float just below 1' => ['bool', 0.999_999_999_999_999],
     'bool: float just above 1' => ['bool', 1.000_000_000_000_000_2],
     'bool: float 0.5' => ['bool', 0.5],
-    'bool: padded' => ['bool', ' 1'],
-    'bool: trailing newline' => ['bool', "true\n"],
+    'bool: trailing NUL byte' => ['bool', "true\0"],
+    'bool: padded yes' => ['bool', ' yes '],
     'bool: array' => ['bool', [true]],
 
     // isArray(): maps are not lists, objects are not converted

@@ -16,10 +16,9 @@ class FloatValidator extends FieldValidator
      */
     protected function coerceValue(mixed $value): mixed
     {
-        if ($value === '') {
-            return null; // Empty string to null for form safety
-        }
-
+        // Surrounding whitespace carries no meaning in a number (' 1.5', "1.5\n" from fgets());
+        // a whitespace-only string is an unfilled field, like ''. A string that still fails to
+        // convert is returned as submitted, untrimmed.
         if (is_int($value)) {
             // Leave an unsafe int unconverted -- see the {@see isSafeIntegerForFloat()} check in
             // validateType() -- instead of silently widening it into a different, nearby
@@ -27,13 +26,22 @@ class FloatValidator extends FieldValidator
             return self::isSafeIntegerForFloat($value) ? (float) $value : $value;
         }
 
-        if (is_string($value) && preg_match('/^[+-]?\d+$/D', $value)) {
+        if (!is_string($value)) {
+            return $value;
+        }
+
+        $trimmed = self::trimForCoercion($value);
+        if ($trimmed === '') {
+            return null; // Empty string to null for form safety
+        }
+
+        if (preg_match('/^[+-]?\d+$/D', $trimmed)) {
             // Integer-form string (e.g. "9007199254740993"): parse it as an exact PHP int
             // first -- never through a lossy float cast -- so the same safe-integer bound
             // applies here as it does to a raw int input. A decimal or scientific-notation
             // string isn't claiming to be an exact whole number, so it skips this and widens
             // normally below.
-            $normalized = preg_replace('/^([+-]?)0+(?=\d)/', '$1', $value);
+            $normalized = preg_replace('/^([+-]?)0+(?=\d)/', '$1', $trimmed);
             $asInt = filter_var($normalized, FILTER_VALIDATE_INT);
 
             if ($asInt !== false) {
@@ -45,12 +53,11 @@ class FloatValidator extends FieldValidator
             return $value;
         }
 
-        // is_numeric() accepts leading and trailing whitespace (' 1.5 '); reject it, as
-        // isInt()->coerce() does. An overflowing string such as '1e309' would cast to INF: leave
-        // it unconverted so it fails the type check and a failed tryValidate() still carries the
-        // submitted string, not INF.
-        if (is_string($value) && is_numeric($value) && !preg_match('/^\s|\s$/D', $value)) {
-            $float = (float) $value;
+        // An overflowing string such as '1e309' would cast to INF: leave it unconverted so it
+        // fails the type check and a failed tryValidate() still carries the submitted string,
+        // not INF.
+        if (is_numeric($trimmed)) {
+            $float = (float) $trimmed;
 
             return is_finite($float) ? $float : $value;
         }

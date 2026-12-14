@@ -91,7 +91,7 @@ $percentageValidator = Validator::isFloat()->min(0.0)->max(100.0);
 Floats and integers are accepted — integers widen to float, matching PHP's `strict_types` widening
 rule, as long as the integer is within +/-2^53 (beyond that, not every integer has an exact float
 representation, so it's rejected instead of silently losing precision). `NAN`, `INF`, and `-INF`
-are rejected. Use `coerce()` to additionally accept numeric strings without surrounding whitespace.
+are rejected. Use `coerce()` to additionally accept numeric strings (surrounding whitespace is trimmed).
 
 **See Also:** [Numeric Validation Guide](../guides/numeric-validation.md)
 
@@ -217,7 +217,7 @@ $result = $coercingValidator->validate('1'); // Returns: true (bool)
 $result = $coercingValidator->validate('false'); // Returns: false (bool)
 ```
 
-With `coerce()`, a string is converted when it is, case-insensitively, `true` / `on` / `1` (to `true`) or `false` / `off` / `0` (to `false`). The integers `1` and `0` convert the same way; floats are never converted. An empty string becomes `null`. Anything else (`'yes'`, `2`, arrays, objects) is left as-is and fails boolean type validation with `ValidationException`.
+With `coerce()`, a string is converted when it is, case-insensitively, `true` / `on` / `1` (to `true`) or `false` / `off` / `0` (to `false`). Surrounding whitespace is trimmed first (`'true '` → `true`). The integers `1` and `0` convert the same way; floats are never converted. An empty or whitespace-only string becomes `null`. Anything else (`'yes'`, `2`, arrays, objects) is left as-is and fails boolean type validation with `ValidationException`.
 
 **Returns:** `BoolValidator` instance with boolean-specific validation methods.
 

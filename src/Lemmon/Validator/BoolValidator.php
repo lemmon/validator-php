@@ -15,16 +15,18 @@ class BoolValidator extends FieldValidator
      */
     protected function coerceValue(mixed $value): mixed
     {
-        if ($value === '') {
-            return null; // Empty string to null for form safety
-        }
+        // Surrounding whitespace carries no meaning ('true ', "1\n"); a whitespace-only string is
+        // an unfilled field, like ''.
         // Booleans need no conversion. Floats are not converted at all, as in isInt() and
         // isString(): (string) would make the result depend on the precision ini setting
         // (0.999999999999999 renders as "1").
         if (!is_string($value) && !is_int($value)) {
             return $value;
         }
-        $normalized = strtolower((string) $value);
+        $normalized = is_string($value) ? strtolower(self::trimForCoercion($value)) : (string) $value;
+        if ($normalized === '') {
+            return null; // Empty string to null for form safety
+        }
         if (in_array($normalized, ['true', 'on', '1'], true)) {
             return true;
         }
