@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-15
+
 ### Added
 
 - Every type factory (`isString()`, `isInt()`, `isFloat()`, `isBool()`, `isArray()`,
