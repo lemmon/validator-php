@@ -50,7 +50,7 @@ class IntValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_int($value)) {
-            throw self::typeError('Value must be an integer', 'int');
+            throw $this->typeError('Value must be an integer', 'int');
         }
         return $value;
     }

@@ -25,7 +25,7 @@ it('should fail coercion for non-numeric strings', function () {
     $validator = Validator::isFloat()->coerce();
 
     $validator->validate('abc');
-})->throws(ValidationException::class, 'Value must be a float');
+})->throws(ValidationException::class, 'Value must be a number');
 
 it('should validate floats', function () {
     $validator = Validator::isFloat();
@@ -33,7 +33,7 @@ it('should validate floats', function () {
     expect($validator->validate(42.5))->toBe(42.5);
 
     $validator->validate('not-a-float');
-})->throws(ValidationException::class, 'Value must be a float');
+})->throws(ValidationException::class, 'Value must be a number');
 
 it('should widen integers to floats without coercion', function () {
     $validator = Validator::isFloat();

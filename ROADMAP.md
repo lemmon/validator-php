@@ -194,7 +194,6 @@ None of these touch the public contract, so they are strictly better landed afte
 ### Ergonomics (considered)
 
 - A public type-agnostic factory (today `MixedValidator` is internal and reachable only through the combinators) for fields that accept any value but still need `required()`, `default()`, or `transform()`.
-- A custom message for the type check itself, e.g. `Validator::isInt('Must be a number')`; today only codes allow rewording `INVALID_TYPE`.
 - A helper that groups errors by path for form rendering.
 - `UuidVariant::V6` and `V8` cases.
 

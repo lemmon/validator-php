@@ -42,14 +42,16 @@
 ### Factory (`Lemmon\Validator\Validator`)
 
 ```php
-static isString(): StringValidator
-static isInt(): IntValidator
-static isFloat(): FloatValidator
-static isBool(): BoolValidator
-static isArray(): ArrayValidator
-static isAssociative(array<string, FieldValidator> $schema = []): AssociativeValidator
-static isObject(array<string, FieldValidator> $schema = []): ObjectValidator
-static isInstance(string $className): InstanceValidator // throws InvalidArgumentException if no such class/interface/enum
+// $message: custom message for the type check (INVALID_TYPE): replaces every INVALID_TYPE message this
+// validator reports; code and `expected` unchanged; nested fields and items keep their own
+static isString(?string $message = null): StringValidator
+static isInt(?string $message = null): IntValidator
+static isFloat(?string $message = null): FloatValidator
+static isBool(?string $message = null): BoolValidator
+static isArray(?string $message = null): ArrayValidator
+static isAssociative(array<string, FieldValidator> $schema = [], ?string $message = null): AssociativeValidator
+static isObject(array<string, FieldValidator> $schema = [], ?string $message = null): ObjectValidator
+static isInstance(string $className, ?string $message = null): InstanceValidator // throws InvalidArgumentException if no such class/interface/enum
 static anyOf(array<FieldValidator> $validators, ?string $message = null): FieldValidator
 static allOf(array<FieldValidator> $validators, ?string $message = null): FieldValidator
 static not(FieldValidator $validator, ?string $message = null): FieldValidator

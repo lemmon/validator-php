@@ -6,7 +6,7 @@ The container boundaries are strict. `isAssociative()` accepts non-list arrays a
 empty array, but rejects non-empty lists. `isObject()` accepts `stdClass`, not arbitrary object
 instances. With coercion, conversion is limited to `stdClass` → associative array and associative
 array → `stdClass`. To check that a value is an instance of a domain class, use
-[`Validator::isInstance()`](../api-reference/validator-factory.md#isinstancestring-classname-instancevalidator).
+[`Validator::isInstance()`](../api-reference/validator-factory.md#isinstancestring-classname-string-message--null-instancevalidator).
 
 ## Table of Contents
 

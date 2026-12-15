@@ -30,8 +30,22 @@ abstract class FieldValidator
     protected ?string $requiredMessage = null;
     /** @internal */
     protected ?string $outputKey = null;
+    /** @internal */
+    protected ?string $typeMessage = null;
     /** Whether a transform() step has been added, after which pipe() no longer knows the type. */
     private bool $hasTransform = false;
+
+    /**
+     * @param ?string $message Custom message for the validator's own type check
+     *                         ({@see ValidationCode::INVALID_TYPE}). It replaces the message of
+     *                         every INVALID_TYPE this validator reports; the code and the
+     *                         `expected` param are unchanged, and nested fields and items keep
+     *                         their own messages.
+     */
+    public function __construct(?string $message = null)
+    {
+        $this->typeMessage = $message;
+    }
 
     /**
      * Creates a deep copy of the validator: nested schemas, item validators, and validator operands
@@ -465,17 +479,27 @@ abstract class FieldValidator
     }
 
     /**
-     * Builds a root-level type-mismatch error ({@see ValidationCode::INVALID_TYPE}).
+     * Builds a root-level type-mismatch error ({@see ValidationCode::INVALID_TYPE}), using the
+     * custom message given to the constructor when there is one. Like the rules' custom messages,
+     * it may use the {expected} placeholder.
      *
+     * @param string $message The default message.
      * @param string $expected The expected type: one of the closed set string, int, float, bool,
      *                         list, map, object, or (isInstance() only) the class name.
      *
      * @internal
      */
-    protected static function typeError(string $message, string $expected): ValidationException
+    protected function typeError(string $message, string $expected): ValidationException
     {
+        $params = ['expected' => $expected];
+
         return new ValidationException([
-            new ValidationError('', ValidationCode::INVALID_TYPE, $message, ['expected' => $expected]),
+            new ValidationError(
+                '',
+                ValidationCode::INVALID_TYPE,
+                ValidationError::interpolate($this->typeMessage ?? $message, $params),
+                $params,
+            ),
         ]);
     }
 

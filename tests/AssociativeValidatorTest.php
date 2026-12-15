@@ -56,7 +56,7 @@ it('should throw a validation exception for non-array input in AssociativeValida
         expect($e->getErrors())->toHaveCount(1);
         expect($e->getErrors()[0]->getPath())->toBe('');
         expect($e->getErrors()[0]->getCode())->toBe('INVALID_TYPE');
-        expect($e->getErrors()[0]->getMessage())->toBe('Input must be an associative array');
+        expect($e->getErrors()[0]->getMessage())->toBe('Value must be an object');
     }
 });
 
@@ -80,7 +80,7 @@ it('should reject a non-empty list as an associative array', function () {
     $schema = Validator::isAssociative();
 
     expect(fn() => $schema->validate(['first', 'second']))
-        ->toThrow(ValidationException::class, 'Input must be an associative array');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should allow Validator::isAssociative() to be called without arguments', function () {
@@ -143,13 +143,13 @@ it('should fail to validate stdClass object when coerce is not enabled', functio
     $object->name = 'John Doe';
 
     $schema->validate($object);
-})->throws(ValidationException::class, 'Input must be an associative array');
+})->throws(ValidationException::class, 'Value must be an object');
 
 it('should not coerce arbitrary objects to associative arrays', function () {
     $schema = Validator::isAssociative()->coerce();
 
     expect(fn() => $schema->validate(new DateTimeImmutable()))
-        ->toThrow(ValidationException::class, 'Input must be an associative array');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should only include provided fields in result (not all schema fields)', function () {
@@ -280,7 +280,7 @@ it('should reject non-empty strings even with coerce enabled', function () {
     $schema = Validator::isAssociative()->coerce();
 
     expect(fn() => $schema->validate('not-empty'))
-        ->toThrow(ValidationException::class, 'Input must be an associative array');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should remap output key with outputKey when field is provided', function () {

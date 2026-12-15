@@ -20,10 +20,12 @@ class InstanceValidator extends FieldValidator
 
     /**
      * @param string $className Class, interface, or enum name; a leading backslash is ignored.
+     * @param ?string $message Custom message for the type check (INVALID_TYPE).
      * @throws \InvalidArgumentException When no such class, interface, or enum exists.
      */
-    public function __construct(string $className)
+    public function __construct(string $className, ?string $message = null)
     {
+        parent::__construct($message);
         $className = ltrim($className, '\\');
         if (!class_exists($className) && !interface_exists($className) && !enum_exists($className)) {
             throw new \InvalidArgumentException("Class, interface, or enum '{$className}' does not exist");
@@ -52,7 +54,7 @@ class InstanceValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!$value instanceof $this->className) {
-            throw self::typeError("Value must be an instance of {$this->className}", $this->className);
+            throw $this->typeError("Value must be an instance of {$this->className}", $this->className);
         }
         return $value;
     }

@@ -497,6 +497,13 @@ $customValidator = Validator::isString()
     ->email('Please enter a valid email address');
 ```
 
+The type check itself (`INVALID_TYPE`) takes its message from the factory's optional last argument:
+
+```php
+$body = Validator::isObject($schema, message: 'Request body must be a JSON object');
+$age = Validator::isInt('Age must be a whole number')->coerce();
+```
+
 ### Custom Validation Messages
 
 For `satisfies()`, provide custom messages:

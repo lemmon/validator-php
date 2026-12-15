@@ -73,7 +73,7 @@ class FloatValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_float($value) && !is_int($value)) {
-            throw self::typeError('Value must be a float', 'float');
+            throw $this->typeError('Value must be a number', 'float');
         }
 
         // Integers widen to float, mirroring PHP's own strict_types widening rule (and JSON,
@@ -83,8 +83,8 @@ class FloatValidator extends FieldValidator
         // nearby integer's float instead of validating it (e.g. PHP_INT_MAX and
         // PHP_INT_MAX - 1 both round to the same float).
         if (is_int($value) && !self::isSafeIntegerForFloat($value)) {
-            throw self::typeError(
-                'Value is too large to be represented as a float without loss of precision',
+            throw $this->typeError(
+                'Value is too large to be represented as a number without loss of precision',
                 'float',
             );
         }
@@ -94,7 +94,7 @@ class FloatValidator extends FieldValidator
         // produces it before validation starts), so reject non-finite values. An overflowing
         // string such as '1e309' never gets here as INF: coerceValue() leaves it unconverted.
         if (is_float($value) && !is_finite($value)) {
-            throw self::typeError('Value must be a finite float', 'float');
+            throw $this->typeError('Value must be a finite number', 'float');
         }
 
         return (float) $value;

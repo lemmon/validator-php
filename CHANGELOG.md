@@ -4,7 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Every type factory (`isString()`, `isInt()`, `isFloat()`, `isBool()`, `isArray()`,
+  `isAssociative()`, `isObject()`, `isInstance()`) takes an optional last `$message` for the
+  validator's own type check (`INVALID_TYPE`), as `required()` and the combinators take one for
+  theirs: `Validator::isObject($schema, message: 'Request body must be a JSON object')`. The
+  constructors accept it too, so a subclass can pass it on. The code and `expected` param are
+  unchanged; nested fields and items keep their own messages (#3)
+
 ### Changed
+
+- The default `INVALID_TYPE` messages describe the input instead of the PHP type: `isArray()` reports
+  "Value must be a list" (was "Value must be an array" or "Value must be an indexed array (list)"),
+  `isAssociative()` and `isObject()` report "Value must be an object" (was "Input must be an
+  associative array" and "Input must be a stdClass object"), and `isFloat()` reports "Value must be a
+  number" and "Value must be a finite number" (was "... a float" and "... a finite float"). Code
+  that matches on message text needs updating; codes and `expected` are unchanged (#3)
 
 - `isInt()->coerce()`, `isFloat()->coerce()`, and `isBool()->coerce()` now trim surrounding ASCII
   whitespace (space, tab, newline, carriage return, vertical tab, form feed) before converting a

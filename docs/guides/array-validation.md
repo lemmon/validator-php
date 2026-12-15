@@ -423,7 +423,7 @@ try {
     $validator->validate('not an array');
 } catch (ValidationException $e) {
     foreach ($e->getErrors() as $error) {
-        echo "{$error->getCode()}: {$error->getMessage()}\n"; // INVALID_TYPE: Value must be an array
+        echo "{$error->getCode()}: {$error->getMessage()}\n"; // INVALID_TYPE: Value must be a list
     }
 }
 ```

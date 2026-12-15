@@ -13,10 +13,12 @@ class AssociativeValidator extends FieldValidator
 
     /**
      * @param array<string, FieldValidator> $schema
+     * @param ?string $message Custom message for the type check (INVALID_TYPE).
      * @throws \InvalidArgumentException When two fields resolve to the same output key
      */
-    public function __construct(array $schema)
+    public function __construct(array $schema, ?string $message = null)
     {
+        parent::__construct($message);
         // Build a fresh array instead of writing into the given one: an entry passed by
         // reference (&$field) stays shared when the array is copied, so assigning the clone
         // through it would hand the caller the schema's own validator.
@@ -58,7 +60,7 @@ class AssociativeValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_array($value) || $value !== [] && array_is_list($value)) {
-            throw self::typeError('Input must be an associative array', 'map');
+            throw $this->typeError('Value must be an object', 'map');
         }
 
         $data = [];

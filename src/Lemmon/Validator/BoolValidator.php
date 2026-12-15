@@ -44,7 +44,7 @@ class BoolValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_bool($value)) {
-            throw self::typeError('Value must be a boolean', 'bool');
+            throw $this->typeError('Value must be a boolean', 'bool');
         }
         return $value;
     }

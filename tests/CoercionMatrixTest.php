@@ -213,7 +213,7 @@ it('rejects native non-finite floats with and without coerce()', function (bool 
     expect($errors)->toHaveCount(1);
     expect($errors[0]->getCode())->toBe(ValidationCode::INVALID_TYPE);
     expect($errors[0]->getParams())->toBe(['expected' => 'float']);
-    expect($errors[0]->getMessage())->toBe('Value must be a finite float');
+    expect($errors[0]->getMessage())->toBe('Value must be a finite number');
 })
     ->with(['without coerce()' => [false], 'with coerce()' => [true]])
     ->with([

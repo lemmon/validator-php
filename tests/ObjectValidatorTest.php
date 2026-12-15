@@ -87,7 +87,7 @@ it('should fail to validate an associative array when coerce is not enabled', fu
     } catch (Lemmon\Validator\ValidationException $e) {
         expect($e->getErrors())->toHaveCount(1);
         expect($e->getErrors()[0]->getCode())->toBe('INVALID_TYPE');
-        expect($e->getErrors()[0]->getMessage())->toBe('Input must be a stdClass object');
+        expect($e->getErrors()[0]->getMessage())->toBe('Value must be an object');
         return;
     }
 
@@ -98,14 +98,14 @@ it('should reject arbitrary objects instead of treating them as stdClass', funct
     $schema = Validator::isObject();
 
     expect(fn() => $schema->validate(new DateTimeImmutable()))
-        ->toThrow(ValidationException::class, 'Input must be a stdClass object');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should not coerce a non-empty list to stdClass', function () {
     $schema = Validator::isObject()->coerce();
 
     expect(fn() => $schema->validate(['first', 'second']))
-        ->toThrow(ValidationException::class, 'Input must be a stdClass object');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should validate a numeric-string schema key without crashing, preserving it as an int path segment', function () {
@@ -228,7 +228,7 @@ it('should reject non-empty strings even with coerce enabled', function () {
     $schema = Validator::isObject()->coerce();
 
     expect(fn() => $schema->validate('not-empty'))
-        ->toThrow(ValidationException::class, 'Input must be a stdClass object');
+        ->toThrow(ValidationException::class, 'Value must be an object');
 });
 
 it('should remap output key with outputKey when field is provided', function () {

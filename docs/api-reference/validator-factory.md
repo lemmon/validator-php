@@ -10,14 +10,14 @@ namespace Lemmon\Validator;
 class Validator
 {
     // Factory methods for creating specific validators
-    public static function isString(): StringValidator
-    public static function isInt(): IntValidator
-    public static function isFloat(): FloatValidator
-    public static function isArray(): ArrayValidator
-    public static function isAssociative(array $schema = []): AssociativeValidator
-    public static function isObject(array $schema = []): ObjectValidator
-    public static function isBool(): BoolValidator
-    public static function isInstance(string $className): InstanceValidator
+    public static function isString(?string $message = null): StringValidator
+    public static function isInt(?string $message = null): IntValidator
+    public static function isFloat(?string $message = null): FloatValidator
+    public static function isArray(?string $message = null): ArrayValidator
+    public static function isAssociative(array $schema = [], ?string $message = null): AssociativeValidator
+    public static function isObject(array $schema = [], ?string $message = null): ObjectValidator
+    public static function isBool(?string $message = null): BoolValidator
+    public static function isInstance(string $className, ?string $message = null): InstanceValidator
 
     // Logical combinators
     public static function anyOf(array $validators, ?string $message = null): FieldValidator
@@ -26,13 +26,32 @@ class Validator
 }
 ```
 
+Each type factory takes an optional last `$message` that replaces the message of the validator's own
+type check (`INVALID_TYPE`), just as `required()`, `email()`, and the combinators take a message for
+their check. Pass it by name when the factory has other arguments:
+
+```php
+$body = Validator::isObject([
+    'name' => Validator::isString()->required(),
+], message: 'Request body must be a JSON object');
+
+$quantity = Validator::isInt('Enter a whole number')->coerce();
+$quantity->validate('2.5'); // Error: "Enter a whole number" (code INVALID_TYPE, expected: int)
+```
+
+The message covers every `INVALID_TYPE` the validator reports, including `isFloat()`'s non-finite and
+too-large cases. The code and the `expected` param stay the same (the message may use `{expected}`,
+as rule messages use their params), and nested schema fields and `items()` keep their own messages. The defaults describe the input, not the PHP type: "Value must be
+a list" for `isArray()`, "Value must be an object" for `isAssociative()` and `isObject()`, and "Value
+must be a number" for `isFloat()`.
+
 Every fluent method **modifies the validator it is called on and returns that same instance**.
 Use [`clone()`](#cloning-validators-for-variations) before deriving a variant from a validator you
 intend to keep.
 
 ## Factory Methods
 
-### `isString(): StringValidator`
+### `isString(?string $message = null): StringValidator`
 
 Creates a validator for string values.
 
@@ -51,7 +70,7 @@ $urlValidator = Validator::isString()->url()->minLength(10);
 
 ---
 
-### `isInt(): IntValidator`
+### `isInt(?string $message = null): IntValidator`
 
 Creates a validator for integer values.
 
@@ -73,7 +92,7 @@ platform integer range; decimal strings and scientific notation are rejected rat
 
 ---
 
-### `isFloat(): FloatValidator`
+### `isFloat(?string $message = null): FloatValidator`
 
 Creates a validator for floating-point number values.
 
@@ -97,7 +116,7 @@ are rejected. Use `coerce()` to additionally accept numeric strings (surrounding
 
 ---
 
-### `isArray(): ArrayValidator`
+### `isArray(?string $message = null): ArrayValidator`
 
 Creates a validator for indexed arrays.
 
@@ -124,7 +143,7 @@ $emailsValidator = Validator::isArray()->items(
 
 ---
 
-### `isAssociative(array $schema = []): AssociativeValidator`
+### `isAssociative(array $schema = [], ?string $message = null): AssociativeValidator`
 
 Creates a validator for associative arrays (key-value pairs).
 
@@ -163,7 +182,7 @@ other objects are rejected.
 
 ---
 
-### `isObject(array $schema = []): ObjectValidator`
+### `isObject(array $schema = [], ?string $message = null): ObjectValidator`
 
 Creates a validator for `stdClass` objects.
 
@@ -202,7 +221,7 @@ empty array) are converted to `stdClass`; non-empty lists and arbitrary object i
 
 ---
 
-### `isBool(): BoolValidator`
+### `isBool(?string $message = null): BoolValidator`
 
 Creates a validator for boolean values.
 
@@ -223,7 +242,7 @@ With `coerce()`, a string is converted when it is, case-insensitively, `true` / 
 
 ---
 
-### `isInstance(string $className): InstanceValidator`
+### `isInstance(string $className, ?string $message = null): InstanceValidator`
 
 Creates a validator for values that must be an instance of a class, interface, or enum. The check is
 `instanceof`, so subclasses and interface implementations pass, and the instance is returned

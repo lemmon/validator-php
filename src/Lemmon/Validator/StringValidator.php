@@ -29,7 +29,7 @@ class StringValidator extends FieldValidator
     protected function validateType(mixed $value, string $key): mixed
     {
         if (!is_string($value)) {
-            throw self::typeError('Value must be a string', 'string');
+            throw $this->typeError('Value must be a string', 'string');
         }
         return $value;
     }
